@@ -22,21 +22,35 @@ try:
 except ImportError:
     # Celery not installed, create a dummy decorator
     # Celery not installed, create a dummy decorator
-    def shared_task(func):
+    def shared_task(func=None, **_options):
         """Dummy decorator when Celery is not available"""
-        def wrapper(*args, **kwargs):
-            return func(*args, **kwargs)
-        
-        # Add .delay() method to run synchronously
-        def delay(*args, **kwargs):
-            print(f"⚠️ [Task] Celery not installed, running {func.__name__} synchronously")
-            return func(*args, **kwargs)
-            
-        wrapper.delay = delay
-        return wrapper
+        def decorate(func):
+            def wrapper(*args, **kwargs):
+                return func(*args, **kwargs)
+
+            # Add .delay() method to run synchronously
+            def delay(*args, **kwargs):
+                print(f"⚠️ [Task] Celery not installed, running {func.__name__} synchronously")
+                return func(*args, **kwargs)
+
+            wrapper.delay = delay
+            return wrapper
+
+        return decorate(func) if func is not None else decorate
 
 
-@shared_task
+# Push tasks are retried with exponential backoff on unexpected errors (FCM/network
+# hiccups, DB blips). Per-token FCM failures are handled inside the tasks.
+PUSH_TASK_RETRY = dict(
+    autoretry_for=(Exception,),
+    retry_backoff=5,
+    retry_backoff_max=120,
+    retry_jitter=True,
+    max_retries=3,
+)
+
+
+@shared_task(**PUSH_TASK_RETRY)
 def send_push_notification(notification_id: str):
     """
     Send push notification to all user's devices.
@@ -46,7 +60,7 @@ def send_push_notification(notification_id: str):
     """
     try:
         from .models import Notification
-        from .fcm import send_fcm_message
+        from .fcm import send_fcm_message, is_stale_token_error
         
         notification = Notification.objects.get(id=notification_id)
         device_tokens = notification.user.device_tokens.filter(is_active=True)
@@ -89,21 +103,11 @@ def send_push_notification(notification_id: str):
                     print(f"❌ [Task] Push FAILED for {device_token.user.email}: {error_msg}")
                     
                     # If token is invalid/unregistered, deactivate it
-                    if error:
-                        from firebase_admin import messaging
-                        # These errors indicate the token is no longer valid
-                        is_stale = isinstance(error, (messaging.UnregisteredError, messaging.SenderIdMismatchError))
-                        
-                        # Also check by code string if the class check fails or for other specific cases
-                        error_code = getattr(error, 'code', None)
-                        if not is_stale and error_code in ['registration-token-not-registered', 'invalid-argument']:
-                            is_stale = True
-                            
-                        if is_stale:
-                            device_token.is_active = False
-                            device_token.save(update_fields=["is_active", "updated_at"])
-                            print(f"⚠️ [Task] Deactivated stale token for {device_token.user.email}")
-                            logger.info(f"Deactivated stale token for user {device_token.user.email}")
+                    if is_stale_token_error(error):
+                        device_token.is_active = False
+                        device_token.save(update_fields=["is_active", "updated_at"])
+                        print(f"⚠️ [Task] Deactivated stale token for {device_token.user.email}")
+                        logger.info(f"Deactivated stale token for user {device_token.user.email}")
 
             except Exception as e:
                 error_count += 1
@@ -123,7 +127,7 @@ def send_push_notification(notification_id: str):
         raise
 
 
-@shared_task
+@shared_task(**PUSH_TASK_RETRY)
 def send_bulk_push_notifications(notification_ids: List[str]):
     """
     Send push notifications in bulk using FCM batch sends.
@@ -135,9 +139,8 @@ def send_bulk_push_notifications(notification_ids: List[str]):
         notification_ids: List of notification UUIDs to send
     """
     try:
-        from firebase_admin import messaging
         from .models import Notification, DeviceToken
-        from .fcm import send_fcm_batch
+        from .fcm import send_fcm_batch, is_stale_token_error
 
         notifications = {
             n.id: n for n in Notification.objects.filter(id__in=notification_ids)
@@ -181,7 +184,7 @@ def send_bulk_push_notifications(notification_ids: List[str]):
                 total_sent += 1
             elif error:
                 total_errors += 1
-                if isinstance(error, (messaging.UnregisteredError, messaging.SenderIdMismatchError)):
+                if is_stale_token_error(error):
                     stale_tokens.append(item["token"])
 
         if stale_tokens:

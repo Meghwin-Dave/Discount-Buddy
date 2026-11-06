@@ -261,3 +261,112 @@ class AdminPromoCampaignTests(TestCase):
         first = res.json()["results"][0]
         self.assertEqual(first["image"], "https://example.com/promo.webp")
 
+
+
+class DeviceTokenRegistrationTests(TestCase):
+    """POST /notifications/devices/ must upsert and transfer ownership, never 400/500."""
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.client = APIClient()
+        self.user_a = User.objects.create_user(username="dev-a", email="dev-a@test.com", password="x")
+        self.user_b = User.objects.create_user(username="dev-b", email="dev-b@test.com", password="x")
+        self.url = "/user/api/notifications/devices"
+
+    def _register(self, user, token, device_id="dev-1"):
+        self.client.force_authenticate(user=user)
+        return self.client.post(
+            self.url, {"token": token, "device_type": "android", "device_id": device_id}, format="json"
+        )
+
+    def test_same_token_twice_is_ok_not_400(self):
+        from notifications.models import DeviceToken
+
+        self.assertEqual(self._register(self.user_a, "tok-1").status_code, 201)
+        self.assertEqual(self._register(self.user_a, "tok-1").status_code, 201)
+        self.assertEqual(DeviceToken.objects.filter(token="tok-1").count(), 1)
+
+    def test_token_rotation_replaces_row_for_same_device(self):
+        from notifications.models import DeviceToken
+
+        self._register(self.user_a, "tok-old")
+        self._register(self.user_a, "tok-new")
+        rows = DeviceToken.objects.filter(device_id="dev-1")
+        self.assertEqual(rows.count(), 1)
+        self.assertEqual(rows.first().token, "tok-new")
+
+    def test_ownership_transfers_to_new_login_on_same_token(self):
+        from notifications.models import DeviceToken
+
+        self._register(self.user_a, "tok-1")
+        self.assertEqual(self._register(self.user_b, "tok-1").status_code, 201)
+        row = DeviceToken.objects.get(token="tok-1")
+        self.assertEqual(row.user_id, self.user_b.id)
+        self.assertTrue(DeviceToken.objects.filter(user=self.user_a, is_active=True).count() == 0)
+
+    def test_reactivates_deactivated_token(self):
+        from notifications.models import DeviceToken
+
+        self._register(self.user_a, "tok-1")
+        DeviceToken.objects.update(is_active=False)
+        self._register(self.user_a, "tok-1")
+        self.assertTrue(DeviceToken.objects.get(token="tok-1").is_active)
+
+    def test_new_token_for_device_owned_by_other_user_and_existing_token_elsewhere(self):
+        """device_id row exists with token X, token Y exists on another install: no IntegrityError."""
+        from notifications.models import DeviceToken
+
+        self._register(self.user_a, "tok-X", device_id="dev-1")
+        self._register(self.user_b, "tok-Y", device_id="dev-2")
+        resp = self._register(self.user_b, "tok-Y", device_id="dev-1")
+        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(DeviceToken.objects.filter(device_id="dev-1").count(), 1)
+        self.assertEqual(DeviceToken.objects.filter(token="tok-Y").count(), 1)
+
+    def test_logout_with_device_id_deactivates_token(self):
+        from rest_framework_simplejwt.tokens import RefreshToken
+        from notifications.models import DeviceToken
+
+        self._register(self.user_a, "tok-1")
+        refresh = RefreshToken.for_user(self.user_a)
+        resp = self.client.post(
+            "/user/api/users/logout", {"refresh": str(refresh), "device_id": "dev-1"}, format="json"
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertFalse(DeviceToken.objects.get(token="tok-1").is_active)
+
+
+class StaleTokenDetectionTests(TestCase):
+    def test_classification(self):
+        from firebase_admin import messaging
+        from notifications.fcm import is_stale_token_error
+
+        class Err(Exception):
+            def __init__(self, code, msg=""):
+                super().__init__(msg)
+                self.code = code
+
+        self.assertFalse(is_stale_token_error(None))
+        self.assertTrue(is_stale_token_error(messaging.UnregisteredError("x")))
+        self.assertTrue(is_stale_token_error(messaging.SenderIdMismatchError("x")))
+        self.assertTrue(is_stale_token_error(Err("NOT_FOUND")))
+        self.assertTrue(is_stale_token_error(Err("INVALID_ARGUMENT", "The registration token is not valid")))
+        self.assertFalse(is_stale_token_error(Err("INVALID_ARGUMENT", "Invalid image url")))
+        self.assertFalse(is_stale_token_error(Err("UNAVAILABLE")))
+
+
+class JwtRefreshRotationTests(TestCase):
+    def test_refresh_returns_new_refresh_token(self):
+        from rest_framework.test import APIClient
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        user = User.objects.create_user(username="jwt-u", email="jwt-u@test.com", password="x")
+        refresh = str(RefreshToken.for_user(user))
+        resp = APIClient().post("/user/api/users/token/refresh", {"refresh": refresh}, format="json")
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertIn("access", resp.data)
+        self.assertIn("refresh", resp.data)
+        # old build keeps using the original refresh token: must still work
+        resp2 = APIClient().post("/user/api/users/token/refresh", {"refresh": refresh}, format="json")
+        self.assertEqual(resp2.status_code, 200, resp2.content)

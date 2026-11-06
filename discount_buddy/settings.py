@@ -14,6 +14,15 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "change-me-in-production")
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "True").lower() == "true"
 
+if not DEBUG and SECRET_KEY == "change-me-in-production":
+    # Don't crash prod, but make the misconfiguration loud: a missing/mismatched
+    # key between web and worker processes invalidates every issued JWT.
+    import logging as _logging
+    _logging.getLogger(__name__).warning(
+        "DJANGO_SECRET_KEY is not set; using the insecure default. "
+        "Set the same DJANGO_SECRET_KEY on every web/worker process."
+    )
+
 # ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOmake documentatSTS", "*").split(",")
 ALLOWED_HOSTS = ["*"]
 
@@ -240,10 +249,15 @@ if os.environ.get("NUM_PROXIES", "").isdigit():
     REST_FRAMEWORK["NUM_PROXIES"] = int(os.environ["NUM_PROXIES"])
 
 SIMPLE_JWT = {
-    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
-    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
-    "ROTATE_REFRESH_TOKENS": False,
-    "BLACKLIST_AFTER_ROTATION": True,
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=int(os.environ.get("JWT_ACCESS_LIFETIME_MINUTES", "1"))),
+    # Refresh token lifetime is a *sliding* window: every refresh returns a new
+    # refresh token (ROTATE_REFRESH_TOKENS) so active users are never forced out.
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=int(os.environ.get("JWT_REFRESH_LIFETIME_DAYS", "30"))),
+    "ROTATE_REFRESH_TOKENS": os.environ.get("JWT_ROTATE_REFRESH_TOKENS", "True").lower() == "true",
+    # Keep False by default: older app builds ignore the rotated refresh token and
+    # keep re-using the original one; blacklisting it would log them out after the
+    # first refresh. It also avoids races between concurrent refresh calls.
+    "BLACKLIST_AFTER_ROTATION": os.environ.get("JWT_BLACKLIST_AFTER_ROTATION", "False").lower() == "true",
     "ALGORITHM": "HS256",
     "SIGNING_KEY": SECRET_KEY,
     "AUTH_HEADER_TYPES": ("Bearer",),
@@ -362,9 +376,11 @@ CELERY_TIMEZONE = TIME_ZONE
 CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_TIME_LIMIT = 30 * 60  # 30 minutes
 
-# Celery task retry settings
-CELERY_TASK_AUTORETRY_FOR = (Exception,)
-CELERY_TASK_RETRY_KWARGS = {"max_retries": 3, "countdown": 5}
+# Celery task retry settings: retries are configured per task (see
+# notifications/tasks.py: autoretry_for / retry_backoff). Reliability against a
+# killed worker (e.g. OOM on a small EC2 box) comes from acks_late.
+CELERY_TASK_ACKS_LATE = True
+CELERY_TASK_REJECT_ON_WORKER_LOST = True
 
 # Note: To run Celery worker in development:
 # celery -A discount_buddy worker --loglevel=info

@@ -612,6 +612,15 @@ class LogoutView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             
+            # Stop pushes to this install once its owner logs out (also covers the
+            # app's automatic logout path, where no separate deactivate call is made).
+            device_id = request.data.get("device_id")
+            if device_id:
+                from notifications.models import DeviceToken
+                DeviceToken.objects.filter(
+                    user=request.user, device_id=device_id, is_active=True
+                ).update(is_active=False)
+
             token = RefreshToken(refresh_token)
             token.blacklist()
 

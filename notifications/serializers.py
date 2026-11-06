@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from .models import Notification, DeviceToken, AdminNotificationCampaign
 from core.serializers_image import ProcessedImageOutputMixin
@@ -51,39 +52,70 @@ class DeviceTokenSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["id", "created_at"]
+        # The model's unique=True would add a UniqueValidator that rejects an
+        # already-known token with HTTP 400 before create() runs; create() upserts.
+        extra_kwargs = {"token": {"validators": []}}
 
     def create(self, validated_data):
         """
-        Create or update device token.
-        1. If device_id is provided, find that device and update its token.
-        2. If only token is provided, update or create based on token.
+        Register (upsert) a device token for the authenticated user.
+
+        A push token physically belongs to one app install, so registration must
+        *transfer ownership* rather than fail:
+        - the same token already exists (any user / active or not) -> reuse that
+          row, point it at the current user and re-activate it;
+        - otherwise reuse this install's row (matched by ``device_id``, which
+          covers FCM token rotation) and swap in the new token;
+        - stale rows of the same install are removed so one install never has
+          several tokens (duplicate pushes) and the unique constraint can't clash.
         """
-        token = validated_data.get("token")
-        device_id = validated_data.get("device_id")
+        token = validated_data["token"]
+        device_id = validated_data.get("device_id") or None
+        device_type = validated_data.get("device_type", "android")
         user = self.context["request"].user
-        
-        if device_id:
-            # Prefer matching by device_id to handle token rotations and device migration
-            device_token, created = DeviceToken.objects.update_or_create(
-                device_id=device_id,
-                defaults={
-                    "user": user,
-                    "token": token,
-                    "device_type": validated_data.get("device_type", "android"),
-                    "is_active": True,
-                }
-            )
-        else:
-            # Fallback to matching by token if device_id is not provided
-            device_token, created = DeviceToken.objects.update_or_create(
-                token=token,
-                defaults={
-                    "user": user,
-                    "device_type": validated_data.get("device_type", "android"),
-                    "is_active": True,
-                }
-            )
-        return device_token
+
+        for attempt in range(2):
+            try:
+                with transaction.atomic():
+                    by_token = (
+                        DeviceToken.objects.select_for_update().filter(token=token).first()
+                    )
+                    target = by_token
+                    if target is None and device_id:
+                        target = (
+                            DeviceToken.objects.select_for_update()
+                            .filter(device_id=device_id)
+                            .order_by("-updated_at")
+                            .first()
+                        )
+
+                    if device_id:
+                        stale = DeviceToken.objects.filter(device_id=device_id)
+                        if target is not None:
+                            stale = stale.exclude(pk=target.pk)
+                        stale.delete()
+
+                    if target is None:
+                        return DeviceToken.objects.create(
+                            user=user,
+                            token=token,
+                            device_type=device_type,
+                            device_id=device_id,
+                            is_active=True,
+                        )
+
+                    target.user = user
+                    target.token = token
+                    target.device_type = device_type
+                    if device_id:
+                        target.device_id = device_id
+                    target.is_active = True
+                    target.save()
+                    return target
+            except IntegrityError:
+                # Lost a race with a concurrent registration of the same token; retry once.
+                if attempt == 1:
+                    raise
 
 
 class AdminNotificationCampaignSerializer(ProcessedImageOutputMixin, serializers.ModelSerializer):

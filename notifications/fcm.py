@@ -12,7 +12,7 @@ Setup Instructions:
    - Set environment variable FIREBASE_CREDENTIALS with JSON content
 """
 import logging
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Tuple
 
 import logging
 from typing import Dict, Any, Optional
@@ -104,13 +104,38 @@ def initialize_firebase():
         return None
 
 
+def is_stale_token_error(error) -> bool:
+    """
+    True when ``error`` means the FCM registration token can never work again
+    (uninstalled / expired / issued by another Firebase project / malformed) and
+    the DeviceToken row should be deactivated.
+
+    INVALID_ARGUMENT is also raised for bad *payloads* (e.g. broken image URL),
+    so it only counts when the message says the registration token is the problem.
+    """
+    if error is None:
+        return False
+    try:
+        from firebase_admin import messaging
+        if isinstance(error, (messaging.UnregisteredError, messaging.SenderIdMismatchError)):
+            return True
+    except ImportError:
+        return False
+    code = str(getattr(error, "code", "") or "").upper().replace("-", "_")
+    if code in ("NOT_FOUND", "UNREGISTERED", "REGISTRATION_TOKEN_NOT_REGISTERED", "SENDER_ID_MISMATCH"):
+        return True
+    if code in ("INVALID_ARGUMENT", "INVALID_REGISTRATION_TOKEN"):
+        return "registration token" in str(error).lower()
+    return False
+
+
 def send_fcm_message(
     token: str,
     title: str,
     body: str,
     data: Optional[Dict[str, Any]] = None,
     image_url: Optional[str] = None,
-) -> bool:
+) -> Tuple[bool, Optional[Exception]]:
     """
     Send a push notification via Firebase Cloud Messaging.
     
@@ -122,7 +147,8 @@ def send_fcm_message(
         image_url: Optional image URL for rich notification
     
     Returns:
-        True if sent successfully, False otherwise
+        (sent, error): ``(True, None)`` on success, otherwise ``(False, exception)``
+        (exception is None when Firebase is not configured).
     """
     try:
         # Initialize Firebase if not already done
