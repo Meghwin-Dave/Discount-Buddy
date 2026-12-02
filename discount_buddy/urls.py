@@ -41,6 +41,9 @@ urlpatterns = [
     path("api/app/", include("configs.urls")),
     path("api/restaurants/", include("restaurants.user_urls")),
 
+    # ===================== Public website API (anonymous, CORS) =====================
+    path("api/web/v1/", include("website.urls")),
+
     # ===================== Merchant-facing APIs =====================
     path("merchant/api/core/", include("core.urls")),
     path("merchant/api/users/", include("users.urls")),

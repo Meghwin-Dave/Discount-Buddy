@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     "allauth.socialaccount.providers.google",
     "dj_rest_auth",
     "dj_rest_auth.registration",
+    "corsheaders",
     # Local apps
     "core.apps.CoreConfig",
     "users",
@@ -54,6 +55,7 @@ INSTALLED_APPS = [
     "restaurants",
     "notifications",
     "configs",
+    "website",
     # "orders",
     # "marketplace",
 ]
@@ -62,6 +64,7 @@ SITE_ID = 1
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -234,6 +237,9 @@ REST_FRAMEWORK = {
         "partner_request": "5/hour",
         "otp_send": "6/hour",
         "otp_verify": "10/hour",
+        # Public marketing-website API (website app)
+        "web_read": os.environ.get("WEB_READ_RATE", "240/min"),
+        "web_form": os.environ.get("WEB_FORM_RATE", "10/hour"),
     },
     "DEFAULT_FILTER_BACKENDS": [
         "django_filters.rest_framework.DjangoFilterBackend",
@@ -308,6 +314,28 @@ LOGGING = {
         "level": "INFO",
     },
 }
+
+# ---------------------------------------------------------------------------
+# Public website (static marketing site on another origin)
+# ---------------------------------------------------------------------------
+# CORS is only enabled for the anonymous website API and the legacy partner
+# form endpoint; the authenticated app/merchant APIs are never exposed cross-origin.
+CORS_URLS_REGEX = r"^/(api/web/|user/api/restaurants/partner-requests).*$"
+CORS_ALLOWED_ORIGINS = [
+    o.strip()
+    for o in os.environ.get(
+        "WEBSITE_ORIGINS", "https://discountbuddyapp.co.uk,https://www.discountbuddyapp.co.uk"
+    ).split(",")
+    if o.strip()
+]
+if DEBUG:
+    CORS_ALLOWED_ORIGIN_REGEXES = [r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"]
+CORS_ALLOW_METHODS = ("GET", "POST", "OPTIONS")
+CORS_ALLOW_CREDENTIALS = False
+CORS_PREFLIGHT_MAX_AGE = 86400
+# Absolute base for media URLs returned to the website, e.g. https://discountbuddy.markitupgroup.com
+# (leave blank to derive from the request host).
+PUBLIC_MEDIA_BASE_URL = os.environ.get("PUBLIC_MEDIA_BASE_URL", "")
 
 # Security settings for production, overridable by env
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
