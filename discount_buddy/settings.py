@@ -333,6 +333,8 @@ if DEBUG:
 CORS_ALLOW_METHODS = ("GET", "POST", "OPTIONS")
 CORS_ALLOW_CREDENTIALS = False
 CORS_PREFLIGHT_MAX_AGE = 86400
+# Public URL of the marketing website (used for sitemap links).
+WEBSITE_BASE_URL = os.environ.get("WEBSITE_BASE_URL", "https://discountbuddyapp.co.uk")
 # Absolute base for media URLs returned to the website, e.g. https://discountbuddy.markitupgroup.com
 # (leave blank to derive from the request host).
 PUBLIC_MEDIA_BASE_URL = os.environ.get("PUBLIC_MEDIA_BASE_URL", "")

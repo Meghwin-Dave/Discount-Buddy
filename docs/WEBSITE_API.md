@@ -23,6 +23,7 @@ and `/merchant/api/...` endpoints are unchanged.
 | GET | `faqs[?audience=]` | Published FAQs grouped by `diners`/`partners`/`account` |
 | GET | `testimonials` | Genuine 4–5★ in-app reviews with a comment |
 | GET | `spin-wheel` | Slice labels of the active Spin to Win campaign (no odds or promo codes) |
+| GET | `sitemap.xml` | Live XML sitemap of every restaurant, city and city×cuisine page on the website (cached 1 h, no throttle). Referenced from the website's `robots.txt` |
 | POST | `contact` | `{name, email, topic, message}` → `ContactMessage`, emails the team |
 | POST | `waitlist` | `{email, city?, source?}` → `WaitlistSignup` (idempotent per email+city) |
 | POST | `partner-requests` | Same `RestaurantPartnerRequest` the app creates; accepts websites without `https://` |
@@ -42,6 +43,7 @@ Waitlist sign-ups. FAQs and site settings are seeded by migration `0002`.
   `https://discountbuddyapp.co.uk,https://www.discountbuddyapp.co.uk`. CORS applies only to
   `/api/web/` and the legacy `/user/api/restaurants/partner-requests`. With `DEBUG=True`,
   `localhost`/`127.0.0.1` on any port is allowed.
+- `WEBSITE_BASE_URL` — public URL of the website used in sitemap links (default `https://discountbuddyapp.co.uk`).
 - `PUBLIC_MEDIA_BASE_URL` — optional absolute prefix for media URLs.
 - `WEB_READ_RATE` (default `240/min`), `WEB_FORM_RATE` (default `10/hour`) — per-IP throttles.
   Partner requests use the existing `partner_request` rate. Set `NUM_PROXIES` behind nginx.

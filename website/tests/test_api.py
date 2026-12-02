@@ -156,6 +156,16 @@ class ReadEndpointTests(WebsiteAPITestBase):
         res = self.client.get(API + "cities", HTTP_ORIGIN="https://evil.test")
         self.assertNotIn("Access-Control-Allow-Origin", res)
 
+    def test_sitemap(self):
+        res = self.client.get(API + "sitemap.xml")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("application/xml", res["Content-Type"])
+        body = res.content.decode()
+        self.assertIn("https://discountbuddyapp.co.uk/restaurant.html?slug=napoli-slice", body)
+        self.assertIn("restaurants.html?city=london&amp;cuisine=pizza", body)
+        self.assertNotIn("slug=hidden", body)
+        self.assertNotIn("slug=gone", body)
+
     def test_ignores_bad_jwt(self):
         res = self.client.get(API + "cities", HTTP_AUTHORIZATION="Bearer not-a-token")
         self.assertEqual(res.status_code, 200)

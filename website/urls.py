@@ -16,6 +16,7 @@ urlpatterns = [
     path("restaurants", views.RestaurantListView.as_view(), name="restaurants"),
     path("restaurants/<str:slug>", views.RestaurantDetailView.as_view(), name="restaurant-detail"),
     path("restaurants/<str:slug>/reviews", views.RestaurantReviewsView.as_view(), name="restaurant-reviews"),
+    path("sitemap.xml", views.SitemapView.as_view(), name="sitemap"),
     path("contact", views.ContactView.as_view(), name="contact"),
     path("waitlist", views.WaitlistView.as_view(), name="waitlist"),
     path("partner-requests", views.PartnerRequestView.as_view(), name="partner-requests"),

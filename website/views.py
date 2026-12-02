@@ -11,12 +11,15 @@ import logging
 import math
 import threading
 from functools import wraps
+from urllib.parse import quote
+from xml.sax.saxutils import escape as xml_escape
 
 from django.conf import settings
 from django.core.cache import cache
 from django.core.mail import send_mail
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Max, Q
+from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny
@@ -524,3 +527,62 @@ class PartnerRequestView(_FormView):
             "id": instance.id,
             "detail": "Thanks! Our partnership team will be in touch within 2 working days.",
         }
+
+
+# --------------------------------------------------------------------------- #
+# SEO: live sitemap of restaurant / city / cuisine landing pages
+# --------------------------------------------------------------------------- #
+class SitemapView(PublicAPIView):
+    """
+    GET /api/web/v1/sitemap.xml — every indexable dynamic page on the website.
+
+    Referenced from the website's robots.txt (cross-host sitemap). Static pages
+    are in the website's own /sitemap.xml.
+    """
+
+    throttle_classes = []  # crawlers fetch this; it is cached for an hour
+    CACHE_KEY = "website:v1:sitemap"
+
+    def get(self, request):
+        xml = cache.get(self.CACHE_KEY)
+        if xml is None:
+            xml = self.build()
+            cache.set(self.CACHE_KEY, xml, 3600)
+        return HttpResponse(xml, content_type="application/xml; charset=utf-8")
+
+    @staticmethod
+    def build() -> str:
+        base = getattr(settings, "WEBSITE_BASE_URL", "https://discountbuddyapp.co.uk").rstrip("/")
+        restaurants = list(
+            Restaurant.objects.filter(is_active=True, verified=True, city__is_active=True)
+            .select_related("city")
+            .prefetch_related("cuisines")
+            .annotate(last_deal=Max("deals__updated_at"))
+        )
+        urls = {}  # loc -> (lastmod, priority)
+
+        def add(loc, lastmod, priority):
+            prev = urls.get(loc)
+            if prev is None or (lastmod and (prev[0] is None or lastmod > prev[0])):
+                urls[loc] = (lastmod, priority)
+
+        for r in restaurants:
+            lastmod = max(d for d in (r.updated_at, r.last_deal) if d)
+            add(f"{base}/restaurant.html?slug={quote(r.slug)}", lastmod, "0.8")
+            add(f"{base}/restaurants.html?city={quote(r.city.slug)}", lastmod, "0.9")
+            for c in r.cuisines.all():
+                if not c.is_active:
+                    continue
+                add(f"{base}/restaurants.html?city={quote(r.city.slug)}&cuisine={quote(c.slug)}", lastmod, "0.7")
+                add(f"{base}/restaurants.html?cuisine={quote(c.slug)}", lastmod, "0.6")
+
+        lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+        for loc in sorted(urls):
+            lastmod, priority = urls[loc]
+            lines.append(
+                f"  <url><loc>{xml_escape(loc)}</loc>"
+                + (f"<lastmod>{lastmod.date().isoformat()}</lastmod>" if lastmod else "")
+                + f"<priority>{priority}</priority></url>"
+            )
+        lines.append("</urlset>")
+        return "\n".join(lines) + "\n"
