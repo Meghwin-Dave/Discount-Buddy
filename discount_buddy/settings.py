@@ -4,15 +4,23 @@ from datetime import timedelta
 
 from dotenv import load_dotenv
 from celery.schedules import crontab
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Load environment variables from .env file at project root (if present)
 load_dotenv(BASE_DIR / ".env")
 
+
+def env(name, default=""):
+    """Environment value, treating an empty value as unset."""
+    return os.environ.get(name) or default
+
+
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "change-me-in-production")
 
-DEBUG = os.environ.get("DJANGO_DEBUG", "True").lower() == "true"
+# Off unless explicitly enabled: local development sets DJANGO_DEBUG=True in .env.
+DEBUG = env("DJANGO_DEBUG", "False").lower() == "true"
 
 if not DEBUG and SECRET_KEY == "change-me-in-production":
     # Don't crash prod, but make the misconfiguration loud: a missing/mismatched
@@ -23,8 +31,15 @@ if not DEBUG and SECRET_KEY == "change-me-in-production":
         "Set the same DJANGO_SECRET_KEY on every web/worker process."
     )
 
-# ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOmake documentatSTS", "*").split(",")
-ALLOWED_HOSTS = ["*"]
+# Comma-separated, e.g. DJANGO_ALLOWED_HOSTS=discountbuddy.markitupgroup.com
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in env(
+        "DJANGO_ALLOWED_HOSTS",
+        "localhost,127.0.0.1,[::1]" if DEBUG else "discountbuddy.markitupgroup.com",
+    ).split(",")
+    if host.strip()
+]
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -76,8 +91,8 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "discount_buddy.urls"
 
-# Automatically append trailing slashes to URLs
-APPEND_SLASH = False
+# Automatically append trailing slashes to URLs (production sets DJANGO_APPEND_SLASH=True)
+APPEND_SLASH = env("DJANGO_APPEND_SLASH", "False").lower() == "true"
 
 TEMPLATES = [
     {
@@ -98,15 +113,18 @@ TEMPLATES = [
 WSGI_APPLICATION = "discount_buddy.wsgi.application"
 
 if os.environ.get("DB_ENGINE", "sqlite") == "postgres":
+    # Credentials come only from the environment (.env); there is no default password.
+    if not env("POSTGRES_PASSWORD"):
+        raise ImproperlyConfigured("DB_ENGINE=postgres requires POSTGRES_PASSWORD to be set.")
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": os.environ.get("discountbuddy", "discountbuddy"),
-            "USER": os.environ.get("admin", "admin"),
-            "PASSWORD": os.environ.get("1234", "1234"),
-            # For Docker use POSTGRES_HOST=db; for local Postgres override to localhost explicitly
-            "HOST": os.environ.get("localhost", "localhost"),
-            "PORT": os.environ.get("5432", "5432"),
+            "NAME": env("POSTGRES_DB", "discountbuddy"),
+            "USER": env("POSTGRES_USER", "admin"),
+            "PASSWORD": env("POSTGRES_PASSWORD"),
+            # For Docker use POSTGRES_HOST=db
+            "HOST": env("POSTGRES_HOST", "localhost"),
+            "PORT": env("POSTGRES_PORT", "5432"),
         }
     }
 else:
@@ -255,7 +273,7 @@ if os.environ.get("NUM_PROXIES", "").isdigit():
     REST_FRAMEWORK["NUM_PROXIES"] = int(os.environ["NUM_PROXIES"])
 
 SIMPLE_JWT = {
-    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=int(os.environ.get("JWT_ACCESS_LIFETIME_MINUTES", "1"))),
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=int(os.environ.get("JWT_ACCESS_LIFETIME_MINUTES", "30"))),
     # Refresh token lifetime is a *sliding* window: every refresh returns a new
     # refresh token (ROTATE_REFRESH_TOKENS) so active users are never forced out.
     "REFRESH_TOKEN_LIFETIME": timedelta(days=int(os.environ.get("JWT_REFRESH_LIFETIME_DAYS", "30"))),
@@ -341,6 +359,11 @@ PUBLIC_MEDIA_BASE_URL = os.environ.get("PUBLIC_MEDIA_BASE_URL", "")
 
 # Security settings for production, overridable by env
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+# Production sets SECURE_SSL_REDIRECT=True and SECURE_HSTS_SECONDS in .env.
+SECURE_SSL_REDIRECT = env("SECURE_SSL_REDIRECT", "False").lower() == "true"
+SECURE_HSTS_SECONDS = int(env("SECURE_HSTS_SECONDS", "0"))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+SECURE_HSTS_PRELOAD = False
 # In development (DEBUG=True), cookies don't need to be secure (HTTP is fine)
 # In production (DEBUG=False), cookies should be secure (HTTPS only)
 CSRF_COOKIE_SECURE = os.environ.get("CSRF_COOKIE_SECURE", "False" if DEBUG else "True").lower() == "true"
@@ -384,8 +407,8 @@ GA4_PROPERTY_ID = (os.environ.get("GA4_PROPERTY_ID") or "").strip()
 # Celery broker URL (Redis recommended for production)
 REDIS_URL = os.environ.get("REDIS_URL") or os.environ.get("CELERY_BROKER_URL")
 
-if DEBUG and not REDIS_URL:
-    # Use memory broker for local dev if Redis isn't running
+if not REDIS_URL:
+    # No Redis configured (local dev / tests): run tasks inline with a memory broker
     CELERY_BROKER_URL = "memory://"
     CELERY_RESULT_BACKEND = None
     CELERY_TASK_ALWAYS_EAGER = True
@@ -419,11 +442,6 @@ CELERY_TASK_REJECT_ON_WORKER_LOST = True
 
 # Periodic schedules
 CELERY_BEAT_SCHEDULE = {
-    "assign-monthly-mystery-visits": {
-        "task": "restaurants.tasks.assign_monthly_mystery_visits",
-        # Run daily at 03:00 UTC; logic in the task respects required_visit_gap
-        "schedule": crontab(hour=3, minute=0),
-    },
     "send-booking-reminders": {
         "task": "restaurants.tasks.send_booking_reminders",
         "schedule": crontab(minute="*/5"),
@@ -433,6 +451,15 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(minute="*"),
     },
 }
+
+# Auto-creating mystery visits stays off until the mystery-guest flow is in use:
+# when on, it creates a visit for every active, verified restaurant daily at 03:00
+# (respecting required_visit_gap). Enable with ENABLE_MYSTERY_VISIT_AUTO_ASSIGN=True.
+if env("ENABLE_MYSTERY_VISIT_AUTO_ASSIGN", "False").lower() == "true":
+    CELERY_BEAT_SCHEDULE["assign-monthly-mystery-visits"] = {
+        "task": "restaurants.tasks.assign_monthly_mystery_visits",
+        "schedule": crontab(hour=3, minute=0),
+    }
 
 # ============================================================================
 # IMAGE PROCESSING
