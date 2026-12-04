@@ -15,7 +15,6 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from drf_yasg.utils import swagger_auto_schema
 import jwt
-import requests
 from jwt.algorithms import RSAAlgorithm
 
 from .throttles import (
@@ -26,6 +25,7 @@ from .throttles import (
 )
 
 from .account_deletion import delete_account_with_otp, send_account_deletion_otp
+from .apple_keys import get_apple_public_key
 from .models import UserProfile, RegistrationOTP, PasswordResetOTP
 from .serializers import (
     RegisterSerializer,
@@ -482,11 +482,8 @@ class SocialLoginView(APIView):
         if (provider == "apple") or (not email and not provider):
             allowed_client_ids = getattr(settings, "APPLE_OAUTH_ALLOWED_CLIENT_IDS", ["com.discountbuddy.iosapp"])
             try:
-                response = requests.get("https://appleid.apple.com/auth/keys")
-                apple_keys = response.json().get("keys", [])
                 token_header = jwt.get_unverified_header(token_str)
-                kid = token_header.get("kid")
-                apple_key = next((k for k in apple_keys if k["kid"] == kid), None)
+                apple_key = get_apple_public_key(token_header.get("kid"))
                 if apple_key:
                     public_key = RSAAlgorithm.from_jwk(apple_key)
                     decoded_token = jwt.decode(
