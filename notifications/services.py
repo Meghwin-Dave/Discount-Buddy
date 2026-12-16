@@ -3,6 +3,7 @@ Notification Service Layer
 Handles business logic for creating and sending notifications.
 """
 from typing import Optional, Dict, Any
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -658,10 +659,19 @@ class NotificationService:
         payload = NotificationService.build_campaign_payload(campaign, image_url=image_url)
 
         created_count = 0
-        chunk_size = 500
+        # Pace pushes so a campaign doesn't make every recipient open the app (and
+        # hit the API) in the same minute: small chunks, spaced out with a countdown.
+        chunk_size = max(1, int(getattr(settings, "CAMPAIGN_PUSH_CHUNK_SIZE", 100)))
+        chunk_delay = max(0, int(getattr(settings, "CAMPAIGN_PUSH_CHUNK_DELAY_SECONDS", 15)))
+        total_chunks = max(1, -(-len(recipients) // chunk_size))
+        # Redis redelivers unacked ETA tasks after its visibility timeout (1h by
+        # default), which would duplicate pushes - keep the whole schedule below it.
+        max_span = int(getattr(settings, "CAMPAIGN_PUSH_MAX_SPAN_SECONDS", 3000))
+        if total_chunks > 1:
+            chunk_delay = min(chunk_delay, max_span // (total_chunks - 1))
         try:
             from .tasks import send_bulk_push_notifications
-            for i in range(0, len(recipients), chunk_size):
+            for chunk_index, i in enumerate(range(0, len(recipients), chunk_size)):
                 chunk = recipients[i : i + chunk_size]
                 notifications = [
                     Notification(
@@ -677,8 +687,10 @@ class NotificationService:
                 ]
                 created = Notification.objects.bulk_create(notifications)
                 created_count += len(created)
-                # One push task per chunk so work is spread across workers
-                send_bulk_push_notifications.delay([str(n.id) for n in created])
+                send_bulk_push_notifications.apply_async(
+                    args=[[str(n.id) for n in created]],
+                    countdown=chunk_index * chunk_delay,
+                )
 
             campaign.recipient_count = created_count
             campaign.status = AdminNotificationCampaign.STATUS_SENT

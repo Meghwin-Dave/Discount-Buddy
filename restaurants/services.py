@@ -402,7 +402,7 @@ def redeem_deal(
     Validates:
     - redemption exists
     - not already redeemed
-    - deal is still active
+    - deal has not passed its end date
     - actor owns the restaurant for which the deal applies
     - (Optional) restaurant_id matches the deal's restaurant
     """
@@ -435,9 +435,11 @@ def redeem_deal(
 
     deal = deal_use.deal
 
-    # Deal still valid? (Skip if loyalty-only)
+    # A claimed deal must be honoured even if it has since sold out, been paused
+    # or been rescheduled; those only stop new claims. Don't use is_active_now()
+    # here: the claim itself counts towards max_uses. Only the end date applies.
     if not deal_use.is_loyalty_only and deal:
-        if not deal.is_active_now():
+        if timezone.now() > deal.end_date:
             return RedemptionResult(False, "This deal is no longer valid.", deal_use)
 
     # Verify that the actor is allowed to redeem for this restaurant.

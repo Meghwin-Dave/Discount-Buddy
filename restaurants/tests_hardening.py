@@ -19,7 +19,13 @@ from restaurants.models import (
     Review,
     SavedRestaurant,
 )
-from restaurants.services import attach_latest_mystery_visits
+from restaurants.services import (
+    DealClaimError,
+    attach_latest_mystery_visits,
+    create_deal_use_with_redemption,
+    redeem_deal,
+)
+from vouchers.models import Merchant
 
 User = get_user_model()
 
@@ -215,11 +221,83 @@ class DealClaimTests(TestCase):
 
     def test_service_refuses_when_limit_hit_after_precheck(self):
         """The race: view pre-check passed, then another claim landed first."""
-        from restaurants.services import DealClaimError, create_deal_use_with_redemption
-
         stale = Deal.objects.get(pk=self.deal.pk)  # loaded before the other claim
         create_deal_use_with_redemption(user=self.users[0], deal=self.deal)
         create_deal_use_with_redemption(user=self.users[1], deal=self.deal)
         with self.assertRaises(DealClaimError):
             create_deal_use_with_redemption(user=self.users[2], deal=stale)
         self.assertEqual(self.deal.deal_uses.count(), 2)
+
+
+class ClaimedDealRedemptionTests(TestCase):
+    """A claimed offer must be honoured even if the deal later sells out, is
+    paused or is rescheduled. Only the deal's end date stops a redemption."""
+
+    def setUp(self):
+        country = Country.objects.create(name="UK", code="GB")
+        city = City.objects.create(name="London", country=country, slug="london")
+        self.owner = make_user("owner@example.com")
+        self.restaurant = Restaurant.objects.create(
+            name="R", slug="r", city=city, address="1 St", verified=True,
+            merchant=Merchant.objects.create(user=self.owner, name="M"),
+        )
+        now = timezone.now()
+        self.deal = Deal.objects.create(
+            restaurant=self.restaurant, title="d", max_per_user=1, max_uses=2,
+            start_date=now - timedelta(days=1), end_date=now + timedelta(days=1),
+        )
+        self.users = [make_user(f"u{i}@example.com") for i in range(3)]
+
+    def claim(self, user):
+        return create_deal_use_with_redemption(user=user, deal=self.deal)
+
+    def redeem(self, deal_use, actor=None):
+        return redeem_deal(actor=actor or self.owner, redemption_code=deal_use.redemption_code)
+
+    def test_every_claim_on_a_sold_out_deal_can_be_redeemed(self):
+        claims = [self.claim(self.users[0]), self.claim(self.users[1])]
+        self.deal.refresh_from_db()
+        self.assertFalse(self.deal.is_active_now())  # sold out
+        for deal_use in claims:
+            result = self.redeem(deal_use)
+            self.assertTrue(result.success, result.reason)
+        with self.assertRaises(DealClaimError):
+            self.claim(self.users[2])
+
+    def test_claim_can_be_redeemed_by_qr_when_sold_out(self):
+        self.claim(self.users[0])
+        deal_use = self.claim(self.users[1])
+        result = redeem_deal(
+            actor=self.owner, qr_data=f"DEALUSE:{deal_use.id}:{deal_use.redemption_code}"
+        )
+        self.assertTrue(result.success, result.reason)
+
+    def test_claim_survives_pause_but_new_claims_are_refused(self):
+        deal_use = self.claim(self.users[0])
+        Deal.objects.filter(pk=self.deal.pk).update(is_active=False)
+        result = self.redeem(deal_use)
+        self.assertTrue(result.success, result.reason)
+        with self.assertRaises(DealClaimError):
+            self.claim(self.users[1])
+
+    def test_claim_survives_start_date_moved_later(self):
+        deal_use = self.claim(self.users[0])
+        Deal.objects.filter(pk=self.deal.pk).update(start_date=timezone.now() + timedelta(hours=2))
+        result = self.redeem(deal_use)
+        self.assertTrue(result.success, result.reason)
+
+    def test_expired_deal_is_still_refused(self):
+        deal_use = self.claim(self.users[0])
+        Deal.objects.filter(pk=self.deal.pk).update(end_date=timezone.now() - timedelta(minutes=1))
+        result = self.redeem(deal_use)
+        self.assertFalse(result.success)
+        deal_use.refresh_from_db()
+        self.assertFalse(deal_use.is_redeemed)
+
+    def test_second_redemption_and_other_merchants_are_still_refused(self):
+        deal_use = self.claim(self.users[0])
+        stranger = make_user("stranger@example.com")
+        Merchant.objects.create(user=stranger, name="Other")
+        self.assertFalse(self.redeem(deal_use, actor=stranger).success)
+        self.assertTrue(self.redeem(deal_use).success)
+        self.assertFalse(self.redeem(deal_use).success)
