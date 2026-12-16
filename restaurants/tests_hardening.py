@@ -13,6 +13,7 @@ from rest_framework.test import APIClient
 from restaurants.models import (
     City,
     Country,
+    Cuisine,
     Deal,
     MysteryVisit,
     Restaurant,
@@ -301,3 +302,22 @@ class ClaimedDealRedemptionTests(TestCase):
         self.assertFalse(self.redeem(deal_use, actor=stranger).success)
         self.assertTrue(self.redeem(deal_use).success)
         self.assertFalse(self.redeem(deal_use).success)
+
+
+class CuisineListTests(TestCase):
+    """The app builds its cuisine filter from the first response only, so every
+    active cuisine has to be in it, in the usual paginated format."""
+
+    def test_all_active_cuisines_come_back_in_one_response(self):
+        Cuisine.objects.all().delete()
+        for i in range(30):
+            Cuisine.objects.create(name=f"Cuisine {i:02d}", slug=f"cuisine-{i:02d}")
+        Cuisine.objects.create(name="Hidden", slug="hidden", is_active=False)
+
+        body = APIClient().get("/api/restaurants/cuisines").json()
+
+        self.assertEqual(
+            [c["name"] for c in body["results"]], [f"Cuisine {i:02d}" for i in range(30)]
+        )
+        self.assertEqual(body["count"], 30)
+        self.assertIsNone(body["next"])

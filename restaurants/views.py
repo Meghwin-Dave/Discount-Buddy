@@ -10,6 +10,7 @@ from rest_framework import generics, viewsets, status, filters
 from rest_framework.views import APIView
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.exceptions import PermissionDenied, ValidationError, NotFound
@@ -225,10 +226,17 @@ class RestaurantCategoryListView(generics.ListAPIView):
     ordering = ["name"]
 
 
+class CuisinePagination(PageNumberPagination):
+    """Keeps the paginated format, but fits every cuisine on one page: the app
+    reads only the first page, so anything after it never shows as a filter."""
+    page_size = 500
+
+
 class CuisineListView(generics.ListAPIView):
     """List all cuisines"""
     queryset = Cuisine.objects.filter(is_active=True)
     serializer_class = CuisineSerializer
+    pagination_class = CuisinePagination
     permission_classes = [AllowAny]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ["name"]
