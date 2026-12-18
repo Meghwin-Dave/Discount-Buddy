@@ -131,6 +131,23 @@ class Restaurant(TimeStampedModel, SoftDeleteModel):
         db_index=True,
         help_text="Whether this restaurant accepts bookings."
     )
+    total_tables = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Total number of tables in the restaurant (for reference).",
+    )
+    auto_confirm_table_limit = models.PositiveIntegerField(
+        default=0,
+        help_text=(
+            "How many tables can be booked automatically at the same time, without "
+            "the restaurant accepting each request. 0 = every booking needs confirmation."
+        ),
+    )
+
+    # Owner service emails (no-deal reminder, weekly report). Not marketing, but
+    # the owner can still switch them off via the unsubscribe link.
+    owner_emails_enabled = models.BooleanField(default=True)
+    last_no_deal_reminder_at = models.DateTimeField(null=True, blank=True)
     
     # Menu configuration
     MENU_TYPE_STRUCTURED = "structured"
@@ -619,6 +636,10 @@ class Booking(TimeStampedModel):
     no_show_reason = models.CharField(max_length=255, blank=True)
     no_show_notes = models.TextField(blank=True)
     reminder_sent = models.BooleanField(default=False, db_index=True)
+    auto_confirmed = models.BooleanField(
+        default=False,
+        help_text="Confirmed automatically because an auto-booking table was free.",
+    )
     
     class Meta:
         ordering = ["-booking_date"]

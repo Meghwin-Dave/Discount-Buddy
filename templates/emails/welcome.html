@@ -1,0 +1,14 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<p>Hi {{ first_name }},</p>
+<p>Welcome to <strong>DiscountBuddy</strong>! We help you find great independent restaurants near you and eat out for less.</p>
+<p style="font-weight:bold;margin-bottom:4px;">How to claim a deal</p>
+<ol style="padding-left:20px;margin-top:4px;">
+  <li>Find a restaurant and tap <strong>Claim</strong> on a deal in the app.</li>
+  <li>At the restaurant, show your <strong>QR code</strong> or <strong>6-digit code</strong>.</li>
+  <li>The staff scan it, and the discount comes off your bill.</li>
+</ol>
+{% include "emails/_button.html" with href=app_url label="Open DiscountBuddy" %}
+<p>Enjoy your meal,<br>Rajan<br>Founder, DiscountBuddy</p>
+{% endblock %}
+{% block unsubscribe_reason %} from DiscountBuddy deals and offers.{% endblock %}

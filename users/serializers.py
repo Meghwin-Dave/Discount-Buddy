@@ -5,6 +5,7 @@ from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from core.serializers_image import ProfilePictureOutputMixin
+from .consent import APP_SOURCES
 from .models import UserProfile, RegistrationOTP
 
 User = get_user_model()
@@ -18,10 +19,27 @@ class UserProfileSerializer(ProfilePictureOutputMixin, serializers.ModelSerializ
             "phone_number",
             "profile_picture",
             "marketing_opt_in",
+            "marketing_consent_at",
+            "marketing_consent_source",
+            "has_marketing_consent",
+            "show_marketing_prompt",
+        )
+        read_only_fields = (
+            "marketing_opt_in",
+            "marketing_consent_at",
+            "marketing_consent_source",
         )
         extra_kwargs = {
             "profile_picture": {"write_only": True, "required": False},
         }
+
+    has_marketing_consent = serializers.BooleanField(read_only=True)
+    show_marketing_prompt = serializers.SerializerMethodField()
+
+    def get_show_marketing_prompt(self, obj):
+        from .consent import should_show_marketing_prompt
+
+        return should_show_marketing_prompt(obj.user)
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -76,6 +94,8 @@ class UserUpdateSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         profile_data = validated_data.pop('profile', None)
+        # Consent has proof fields (timestamp + source), so it never goes through a raw setattr.
+        marketing_opt_in = (profile_data or {}).pop("marketing_opt_in", None)
         
         # Update User fields
         for attr, value in validated_data.items():
@@ -88,8 +108,20 @@ class UserUpdateSerializer(serializers.ModelSerializer):
             for attr, value in profile_data.items():
                 setattr(profile, attr, value)
             profile.save()
-            
+
+        if marketing_opt_in is not None:
+            from .consent import SOURCE_SETTINGS_TOGGLE, set_marketing_consent
+
+            set_marketing_consent(instance, marketing_opt_in, SOURCE_SETTINGS_TOGGLE)
+
         return instance
+
+
+class MarketingConsentSerializer(serializers.Serializer):
+    """POST /user/api/users/marketing-consent: the diner's own yes/no answer."""
+
+    opt_in = serializers.BooleanField()
+    source = serializers.ChoiceField(choices=[(src, src) for src in APP_SOURCES])
 
 
 
@@ -234,6 +266,8 @@ class RegisterCompleteSerializer(serializers.Serializer):
     otp = serializers.CharField(max_length=4)
     password = serializers.CharField(write_only=True, min_length=6)
     username = serializers.CharField(max_length=30, required=False, allow_blank=True)
+    # Sign-up tick box "Send me DiscountBuddy deals and offers by email". Unticked by default.
+    marketing_opt_in = serializers.BooleanField(required=False, default=False)
 
     def validate_username(self, value):
         """Validate username format if provided"""

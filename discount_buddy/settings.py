@@ -71,6 +71,9 @@ INSTALLED_APPS = [
     "notifications",
     "configs",
     "website",
+    "emails.apps.EmailsConfig",
+    "agreements.apps.AgreementsConfig",
+    "anymail",
     # "orders",
     # "marketplace",
 ]
@@ -201,6 +204,65 @@ EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 DEFAULT_FROM_EMAIL = os.environ.get(
     "DEFAULT_FROM_EMAIL", "Discount Buddy <info@markitupgroup.com>"
 )
+
+# ---------------------------------------------------------------------------
+# Email provider (django-anymail). Leave EMAIL_PROVIDER unset to keep the SMTP
+# mailbox above (fine for OTPs, NOT for bulk). Set it once the provider is chosen:
+#   EMAIL_PROVIDER=brevo|postmark|amazon_ses|mailgun|sendgrid
+#   ANYMAIL_API_KEY=<key>  ANYMAIL_WEBHOOK_SECRET=<user:password for the webhook URL>
+# ---------------------------------------------------------------------------
+EMAIL_PROVIDER = env("EMAIL_PROVIDER").strip().lower()
+_ANYMAIL_PROVIDERS = {
+    # provider: (backend, anymail key setting name)
+    "brevo": ("anymail.backends.brevo.EmailBackend", "BREVO_API_KEY"),
+    "postmark": ("anymail.backends.postmark.EmailBackend", "POSTMARK_SERVER_TOKEN"),
+    "amazon_ses": ("anymail.backends.amazon_ses.EmailBackend", None),  # uses AWS_* env / IAM role
+    "mailgun": ("anymail.backends.mailgun.EmailBackend", "MAILGUN_API_KEY"),
+    "sendgrid": ("anymail.backends.sendgrid.EmailBackend", "SENDGRID_API_KEY"),
+}
+ANYMAIL = {}
+if EMAIL_PROVIDER:
+    if EMAIL_PROVIDER not in _ANYMAIL_PROVIDERS:
+        raise ImproperlyConfigured(
+            f"EMAIL_PROVIDER must be one of {', '.join(_ANYMAIL_PROVIDERS)} (got {EMAIL_PROVIDER!r})."
+        )
+    EMAIL_BACKEND, _key_name = _ANYMAIL_PROVIDERS[EMAIL_PROVIDER]
+    if _key_name:
+        ANYMAIL[_key_name] = env("ANYMAIL_API_KEY")
+    if EMAIL_PROVIDER == "mailgun" and env("MAILGUN_SENDER_DOMAIN"):
+        ANYMAIL["MAILGUN_SENDER_DOMAIN"] = env("MAILGUN_SENDER_DOMAIN")
+    if EMAIL_PROVIDER == "amazon_ses":
+        ANYMAIL["AMAZON_SES_CLIENT_PARAMS"] = {"region_name": env("AWS_SES_REGION", "eu-west-2")}
+if env("ANYMAIL_WEBHOOK_SECRET"):
+    ANYMAIL["WEBHOOK_SECRET"] = env("ANYMAIL_WEBHOOK_SECRET")
+
+# Marketing (diner) email can come from a different From, e.g. "Rajan from DiscountBuddy <hello@...>".
+MARKETING_FROM_EMAIL = env("MARKETING_FROM_EMAIL", DEFAULT_FROM_EMAIL)
+REPLY_TO_EMAIL = env("REPLY_TO_EMAIL", "discountbuddy@markitupgroup.com")
+# Shown in every email footer (PECR: sender identity + contact address).
+EMAIL_CONTACT_ADDRESS = env("EMAIL_CONTACT_ADDRESS", "discountbuddy@markitupgroup.com")
+COMPANY_LEGAL_NAME = "MarkitUp Group Ltd"
+COMPANY_NUMBER = "16979278"
+COMPANY_POSTAL_ADDRESS = (
+    "Office 339, Regus Admirals Park, Victory Way, Crossways Business Park, Dartford, Kent, England, DA2 6QD"
+)
+SUPPORT_WHATSAPP = env("SUPPORT_WHATSAPP")
+# Public base URL of this backend (used for unsubscribe links in emails).
+BACKEND_PUBLIC_URL = env("BACKEND_PUBLIC_URL", "https://discountbuddy.markitupgroup.com").rstrip("/")
+EMAIL_LOGO_URL = env("EMAIL_LOGO_URL", "https://discountbuddyapp.co.uk/assets/img/icon.png")
+# Where "Open the app" / "Open merchant app" buttons go (store page or a smart link).
+APP_DOWNLOAD_URL = env("APP_DOWNLOAD_URL", "https://discountbuddyapp.co.uk/")
+MERCHANT_APP_URL = env("MERCHANT_APP_URL", APP_DOWNLOAD_URL)
+# Bulk sending pace (keep under the provider's rate limit).
+EMAIL_CAMPAIGN_BATCH_SIZE = int(env("EMAIL_CAMPAIGN_BATCH_SIZE", "100"))
+EMAIL_BATCH_PAUSE_SECONDS = float(env("EMAIL_BATCH_PAUSE_SECONDS", "1"))
+# Online partner agreement: every signed copy is Bcc'd here.
+AGREEMENT_COPY_BCC = env("AGREEMENT_COPY_BCC", "discountbuddy@markitupgroup.com")
+AGREEMENT_FOUNDING_PARTNER_CAP = 50
+PAID_PLAN_MONTHLY_FEE_GBP = 50
+EARLY_EXIT_CAP_GBP = 200
+VAT_REGISTERED = env("VAT_REGISTERED", "False").lower() == "true"
+VAT_RATE_PERCENT = int(env("VAT_RATE_PERCENT", "20"))
 
 # django-allauth
 AUTHENTICATION_BACKENDS = [
@@ -450,7 +512,28 @@ CELERY_BEAT_SCHEDULE = {
         "task": "notifications.tasks.send_due_admin_campaigns",
         "schedule": crontab(minute="*"),
     },
+    # Email system (times are Europe/London via CELERY_TIMEZONE)
+    "send-due-email-campaigns": {
+        "task": "emails.tasks.send_due_email_campaigns",
+        "schedule": crontab(minute="*"),
+    },
+    "send-no-deal-reminders": {
+        "task": "emails.tasks.send_no_deal_reminders",
+        "schedule": crontab(hour=15, minute=30),
+    },
+    "send-weekly-owner-reports": {
+        "task": "emails.tasks.send_weekly_owner_reports",
+        "schedule": crontab(day_of_week="mon", hour=10, minute=0),
+    },
+    "send-weekly-diner-digest": {
+        "task": "emails.tasks.send_weekly_diner_digest",
+        "schedule": crontab(day_of_week="thu", hour=17, minute=0),
+    },
 }
+
+# Table bookings: how long one booking holds a table when counting auto-confirmed
+# tables against Restaurant.auto_confirm_table_limit.
+BOOKING_TABLE_TURN_MINUTES = int(env("BOOKING_TABLE_TURN_MINUTES", "120"))
 
 # Auto-creating mystery visits stays off until the mystery-guest flow is in use:
 # when on, it creates a visit for every active, verified restaurant daily at 03:00

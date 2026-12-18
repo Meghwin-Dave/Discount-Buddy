@@ -1,0 +1,15 @@
+{% extends "emails/base.txt" %}{% block content %}Hi {{ accepted_by_name }},
+
+Under clause 5.4 of your DiscountBuddy Restaurant Partner Agreement (reference {{ acceptance_id }}), an early-exit charge applies because {{ restaurant_name }} is leaving before the end of the 6-month Commitment Period.
+
+Unpaid months of the Commitment Period: {{ months_unpaid }}
+Charge (capped at £200): £{{ net_amount }}{% if vat_amount != "0.00" %}
+VAT: £{{ vat_amount }}{% endif %}
+Total due: £{{ total_amount }}
+
+This is payable within 14 days. How to pay: {{ payment_instructions }}
+
+If you think this is wrong (for example, your restaurant has closed permanently), just reply to this email.
+
+Rajan
+Founder, DiscountBuddy (MarkitUp Group Ltd){% endblock %}

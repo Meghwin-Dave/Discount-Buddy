@@ -58,10 +58,21 @@ class UserProfile(ProcessedImageBehaviorMixin, models.Model):
         null=True,
         blank=True,
     )
-    marketing_opt_in = models.BooleanField(default=True)
+    # Marketing email consent (PECR reg. 22 / UK GDPR). The flag alone is NOT consent:
+    # it used to default to True with no tick box, so only rows with a consent
+    # timestamp count. Always change these through users.consent.set_marketing_consent.
+    marketing_opt_in = models.BooleanField(default=False)
+    marketing_consent_at = models.DateTimeField(null=True, blank=True)
+    marketing_consent_source = models.CharField(max_length=40, blank=True)
+    # When the one-time in-app "email me deals?" prompt was answered (yes or no).
+    marketing_prompt_answered_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self) -> str:
         return f"{self.user.email} ({self.role})"
+
+    @property
+    def has_marketing_consent(self) -> bool:
+        return bool(self.marketing_opt_in and self.marketing_consent_at)
 
 
 class RegistrationOTP(TimeStampedModel):

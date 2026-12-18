@@ -10,7 +10,31 @@ class UserProfileInline(admin.StackedInline):
     model = UserProfile
     can_delete = False
     extra = 0
-    fields = ("role", "phone_number", "marketing_opt_in")
+    fields = (
+        "role", "phone_number",
+        "marketing_opt_in", "marketing_consent_at", "marketing_consent_source", "marketing_prompt_answered_at",
+    )
+    # Consent can only be given by the diner (app or unsubscribe page), never set by staff.
+    readonly_fields = (
+        "marketing_opt_in", "marketing_consent_at", "marketing_consent_source", "marketing_prompt_answered_at",
+    )
+
+
+class MarketingConsentFilter(admin.SimpleListFilter):
+    title = "valid marketing consent"
+    parameter_name = "consented"
+
+    def lookups(self, request, model_admin):
+        return (("yes", "Yes (opted in with timestamp)"), ("legacy", "Old default only (not consent)"), ("no", "No"))
+
+    def queryset(self, request, queryset):
+        if self.value() == "yes":
+            return queryset.filter(marketing_opt_in=True, marketing_consent_at__isnull=False)
+        if self.value() == "legacy":
+            return queryset.filter(marketing_opt_in=True, marketing_consent_at__isnull=True)
+        if self.value() == "no":
+            return queryset.filter(marketing_opt_in=False)
+        return queryset
 
 
 @admin.register(User)
@@ -61,8 +85,11 @@ class UserAdmin(BaseUserAdmin):
 @admin.register(UserProfile)
 class UserProfileAdmin(admin.ModelAdmin):
     """Admin configuration for UserProfile model"""
-    list_display = ("user", "role", "phone_number", "marketing_opt_in")
-    list_filter = ("role", "marketing_opt_in")
+    list_display = ("user", "role", "phone_number", "marketing_opt_in", "marketing_consent_at", "marketing_consent_source")
+    list_filter = ("role", MarketingConsentFilter, "marketing_consent_source")
+    readonly_fields = (
+        "marketing_opt_in", "marketing_consent_at", "marketing_consent_source", "marketing_prompt_answered_at",
+    )
     search_fields = ("user__email", "user__username", "phone_number")
     raw_id_fields = ("user",)
 

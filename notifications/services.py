@@ -299,13 +299,20 @@ class NotificationService:
         if not owners:
             return 0
 
-        title = "New Table Booking Request 📅"
-        message = (
-            f"{booking.contact_name or booking.user.get_full_name() or booking.user.email} "
-            f"has requested a table for {booking.number_of_guests} guest(s) "
-            f"at {restaurant.name} on "
-            f"{format_datetime_label(booking.booking_date)}."
-        )
+        who = booking.contact_name or booking.user.get_full_name() or booking.user.email
+        when = format_datetime_label(booking.booking_date)
+        if getattr(booking, "auto_confirmed", False):
+            title = "New Table Booking (auto-confirmed) ✅"
+            message = (
+                f"{who} booked a table for {booking.number_of_guests} guest(s) at {restaurant.name} "
+                f"on {when}. It was confirmed automatically (one of your auto-booking tables)."
+            )
+        else:
+            title = "New Table Booking Request 📅"
+            message = (
+                f"{who} has requested a table for {booking.number_of_guests} guest(s) "
+                f"at {restaurant.name} on {when}."
+            )
 
         payload = {
             "booking_id": str(booking.id),

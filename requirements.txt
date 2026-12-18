@@ -28,3 +28,11 @@ celery>=5.3.0
 redis>=5.0.0
 django-redis>=5.4.0
 firebase-admin>=6.2.0
+
+# Email system + online partner agreement
+django-anymail>=13.0
+markdown>=3.7
+bleach>=6.2
+# WeasyPrint needs system libraries on the server:
+#   apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-liberation
+weasyprint>=66

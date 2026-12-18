@@ -144,7 +144,9 @@ class ReadEndpointTests(WebsiteAPITestBase):
         self.assertTrue(faqs["faqs"]["diners"])  # seeded by migration
         site = self.client.get(API + "site").data
         self.assertTrue(site["play_store_url"])
-        self.assertEqual(site["founding_partner"]["remaining"], SiteSettings.load().founding_partner_slots - 2)
+        # Founding places come from agreements flagged is_founding_partner (none here).
+        self.assertEqual(site["founding_partner"]["remaining"], SiteSettings.load().founding_partner_slots)
+        self.assertEqual(site["founding_partner"]["taken"], 0)
         self.assertEqual(self.client.get(API + "spin-wheel").data, {"campaign": None})
 
     def test_cors_only_on_website_api(self):

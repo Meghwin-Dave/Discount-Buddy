@@ -1,0 +1,16 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<p>Hi {{ first_name }},</p>
+<p>Your restaurant <strong>{{ restaurant_name }}</strong> is live on DiscountBuddy, but diners can't see a deal yet. Add one in 1 minute:</p>
+{% include "emails/_button.html" with href=merchant_app_url label="Open merchant app" %}
+<p style="margin-bottom:4px;"><strong>Ideas that work well:</strong></p>
+<ul style="padding-left:20px;margin-top:4px;">
+  <li>20% off Mon to Thu, 3 to 6pm</li>
+  <li>A free dessert with any main</li>
+  <li>2-for-1 starters</li>
+</ul>
+<p>Need a hand? {% if support_whatsapp %}WhatsApp me on <strong>{{ support_whatsapp }}</strong> or just reply{% else %}Just reply{% endif %} to this email.</p>
+<p>Rajan<br>Founder, DiscountBuddy</p>
+{% endblock %}
+{% block footer_note %}You're getting this because {{ restaurant_name }} is a DiscountBuddy partner.<br>{% endblock %}
+{% block unsubscribe_reason %} from restaurant reminder and report emails.{% endblock %}

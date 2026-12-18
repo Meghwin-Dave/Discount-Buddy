@@ -1,0 +1,16 @@
+{% extends "emails/base.txt" %}{% block content %}Hi {{ accepted_by_name }},
+
+This is your notice under clause 4.2 of your DiscountBuddy Restaurant Partner Agreement (reference {{ acceptance_id }}).
+
+Paid plan for {{ restaurant_name }}:
+- Paid Start Date: {{ paid_start_date }}
+- Price: £{{ monthly_fee }} per month{% if vat_registered %} plus VAT{% endif %}, no commission
+- How to pay: {{ payment_instructions }}
+- Your 6-month Commitment Period ends on {{ commitment_end_date }} (clause 5.3). After that it is month to month with 30 days' notice.
+
+Until the Paid Start Date, DiscountBuddy stays free for you.
+
+Questions? Reply to this email{% if support_whatsapp %} or WhatsApp us on {{ support_whatsapp }}{% endif %}.
+
+Rajan
+Founder, DiscountBuddy (MarkitUp Group Ltd){% endblock %}

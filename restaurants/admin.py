@@ -26,6 +26,32 @@ from .models import (
 )
 from wallet.models import Wallet, WalletTransaction
 from .opening_hours_sync import sync_opening_slots_from_opening_hours
+from agreements.admin import AgreementStatusFilter, RestaurantAgreementAdminMixin
+
+
+class NoLiveDealFilter(admin.SimpleListFilter):
+    title = "live deal"
+    parameter_name = "no_live_deal"
+
+    def lookups(self, request, model_admin):
+        return (
+            ("7d", "No live deal for 7+ days"),
+            ("call", "Needs a call (4 reminders, still no deal)"),
+        )
+
+    def queryset(self, request, queryset):
+        from emails.reports import NO_DEAL_REMINDER_MAX, reminders_since_last_deal
+        from emails.services import restaurants_without_live_deal
+
+        if self.value() == "7d":
+            return queryset.filter(pk__in=restaurants_without_live_deal().values("pk"))
+        if self.value() == "call":
+            ids = [
+                r.pk for r in restaurants_without_live_deal()
+                if reminders_since_last_deal(r) >= NO_DEAL_REMINDER_MAX
+            ]
+            return queryset.filter(pk__in=ids)
+        return queryset
 
 @admin.register(Country)
 class CountryAdmin(admin.ModelAdmin):
@@ -64,10 +90,12 @@ class RestaurantImageInline(admin.TabularInline):
 
 
 @admin.register(Restaurant)
-class RestaurantAdmin(admin.ModelAdmin):
+class RestaurantAdmin(RestaurantAgreementAdminMixin, admin.ModelAdmin):
+    actions = ("approve_restaurant",)
     list_display = (
         "name",
         "city",
+        *RestaurantAgreementAdminMixin.AGREEMENT_COLUMNS,
         "menu_type",
         "verified",
         "is_featured",
@@ -81,6 +109,8 @@ class RestaurantAdmin(admin.ModelAdmin):
         "created_at",
     )
     list_filter = (
+        AgreementStatusFilter,
+        NoLiveDealFilter,
         "verified",
         "is_featured",
         "menu_type",
@@ -141,7 +171,16 @@ class RestaurantAdmin(admin.ModelAdmin):
         ("Status", {
             "fields": ("verified", "is_featured", "is_active", "bookings_enabled")
         }),
+        ("Table bookings", {
+            "fields": ("total_tables", "auto_confirm_table_limit"),
+            "description": "Bookings are confirmed automatically while fewer than the auto-booking limit "
+                           "are already booked around the same time; the rest wait for the restaurant.",
+        }),
+        ("Owner emails", {
+            "fields": ("owner_emails_enabled", "last_no_deal_reminder_at"),
+        }),
     )
+    readonly_fields = ("last_no_deal_reminder_at",)
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
@@ -269,10 +308,10 @@ class ReviewAdmin(admin.ModelAdmin):
 @admin.register(Booking)
 class BookingAdmin(admin.ModelAdmin):
     list_display = (
-        "user", "restaurant", "booking_date", "number_of_guests", "status",
+        "user", "restaurant", "booking_date", "number_of_guests", "status", "auto_confirmed",
         "arrived_time", "reminder_sent", "created_at",
     )
-    list_filter = ("status", "reminder_sent", "booking_date", "created_at")
+    list_filter = ("status", "auto_confirmed", "reminder_sent", "booking_date", "created_at")
     search_fields = ("user__email", "restaurant__name", "contact_name", "contact_phone")
     raw_id_fields = ("user", "restaurant")
     date_hierarchy = "booking_date"

@@ -1,0 +1,8 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<p>Hi {{ accepted_by_name }},</p>
+<p><strong>Your DiscountBuddy listing is live from {{ activation_date }}.</strong></p>
+<p>Diners can now find {{ restaurant_name }} in the app. Make sure you have at least one live offer so they can claim it.</p>
+{% include "emails/_button.html" with href=merchant_app_url label="Open merchant app" %}
+<p>Rajan<br>Founder, DiscountBuddy (MarkitUp Group Ltd)</p>
+{% endblock %}

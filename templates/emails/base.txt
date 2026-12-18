@@ -1,0 +1,7 @@
+{% autoescape off %}{% block content %}{% endblock %}
+
+--
+DiscountBuddy is run by {{ company_name }} (company no. {{ company_number }}), {{ company_address }}.
+Questions? Email {{ contact_email }}{% if unsubscribe_url %}
+Unsubscribe: {{ unsubscribe_url }}{% endif %}
+{% endautoescape %}

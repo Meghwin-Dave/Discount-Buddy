@@ -1,0 +1,24 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<p>Hi {{ first_name }},</p>
+<p>Here's how <strong>{{ restaurant_name }}</strong> did on DiscountBuddy from {{ week_start|date:"l j F" }} to {{ week_end|date:"l j F" }}.</p>
+{% if all_zero %}
+<p>It was a quiet week: no redemptions or bookings yet. {% if live_deals %}A stronger offer usually helps: try a bigger discount at your quietest times, or a 2-for-1.{% else %}Diners can't see a deal at the moment. Add one in the merchant app and you'll start appearing in searches.{% endif %}</p>
+{% include "emails/_button.html" with href=merchant_app_url label="Open merchant app" %}
+{% else %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+  <tr><td style="padding:8px 0;border-bottom:1px solid #EDE9FE;">Deals redeemed</td><td align="right" style="padding:8px 0;border-bottom:1px solid #EDE9FE;font-weight:bold;">{{ redemptions }}</td></tr>
+  <tr><td style="padding:8px 0;border-bottom:1px solid #EDE9FE;">New diners</td><td align="right" style="padding:8px 0;border-bottom:1px solid #EDE9FE;font-weight:bold;">{{ new_diners }}</td></tr>
+  <tr><td style="padding:8px 0;border-bottom:1px solid #EDE9FE;">Returning diners</td><td align="right" style="padding:8px 0;border-bottom:1px solid #EDE9FE;font-weight:bold;">{{ returning_diners }}</td></tr>
+  <tr><td style="padding:8px 0;border-bottom:1px solid #EDE9FE;">Table bookings received</td><td align="right" style="padding:8px 0;border-bottom:1px solid #EDE9FE;font-weight:bold;">{{ bookings }}</td></tr>
+  <tr><td style="padding:8px 0;border-bottom:1px solid #EDE9FE;">Profile views</td><td align="right" style="padding:8px 0;border-bottom:1px solid #EDE9FE;font-weight:bold;">{{ profile_views }}</td></tr>
+  <tr><td style="padding:8px 0;">Deal views and taps</td><td align="right" style="padding:8px 0;font-weight:bold;">{{ deal_views }}</td></tr>
+</table>
+{% endif %}
+<h2 style="font-size:18px;margin:24px 0 8px;color:#6D28D9;">Your live deals</h2>
+{% if live_deals %}<ul style="padding-left:20px;margin:0;">{% for d in live_deals %}<li>{{ d.title }} (until {{ d.end_date|date:"j M" }})</li>{% endfor %}</ul>
+{% else %}<p>None right now. <a href="{{ merchant_app_url }}" style="color:#6D28D9;">Add a deal</a> so diners can find you.</p>{% endif %}
+<p>Rajan<br>Founder, DiscountBuddy</p>
+{% endblock %}
+{% block footer_note %}You're getting this because {{ restaurant_name }} is a DiscountBuddy partner.<br>{% endblock %}
+{% block unsubscribe_reason %} from restaurant reminder and report emails.{% endblock %}
