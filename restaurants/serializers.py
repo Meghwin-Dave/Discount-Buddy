@@ -223,7 +223,7 @@ class RestaurantSerializer(serializers.ModelSerializer):
             "price_range", "occupancy", "verified", "is_featured", "opening_hours",
             "menu_type", "images", "active_deals_count", "is_saved", "is_favourite", "facilities",
             "loyalty_card_enabled", "loyalty_required_redemptions", "loyalty_reward_description",
-            "bookings_enabled", "created_at"
+            "bookings_enabled", "total_tables", "auto_confirm_table_limit", "created_at"
         )
         read_only_fields = ("slug", "verified", "is_featured", "created_at", "city", "categories", "cuisines", "images")
 
@@ -253,6 +253,13 @@ class RestaurantSerializer(serializers.ModelSerializer):
         elif "loyalty_card_enabled" in attrs and not loyalty_enabled:
             attrs["loyalty_required_redemptions"] = None
             attrs["loyalty_reward_description"] = ""
+
+        total_tables = attrs.get("total_tables", getattr(self.instance, "total_tables", None))
+        auto_limit = attrs.get("auto_confirm_table_limit", getattr(self.instance, "auto_confirm_table_limit", 0)) or 0
+        if auto_limit and total_tables is not None and auto_limit > total_tables:
+            raise serializers.ValidationError(
+                {"auto_confirm_table_limit": f"Can't be more than your total tables ({total_tables})."}
+            )
 
         return attrs
         
@@ -775,9 +782,9 @@ class BookingSerializer(serializers.ModelSerializer):
             "booking_date", "number_of_guests", "status",
             "special_requests", "contact_phone", "contact_name",
             "arrived_time", "no_show_reason", "no_show_notes",
-            "can_cancel", "created_at", "updated_at",
+            "can_cancel", "auto_confirmed", "created_at", "updated_at",
         )
-        read_only_fields = ("user", "status")
+        read_only_fields = ("user", "status", "auto_confirmed")
         
     def get_can_cancel(self, obj):
         return obj.can_cancel()
@@ -797,6 +804,43 @@ class BookingSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         validated_data['user'] = self.context['request'].user
         return super().create(validated_data)
+
+    def validate_contact_phone(self, value):
+        # Edits must keep a real UK mobile, same rule as creating a booking.
+        from .booking_rules import PHONE_ERROR, normalise_uk_mobile
+
+        normalised = normalise_uk_mobile(value or "")
+        if not normalised:
+            raise serializers.ValidationError(PHONE_ERROR)
+        return normalised
+
+    def update(self, instance, validated_data):
+        from django.db import transaction
+
+        from .booking_rules import can_auto_confirm
+        from .models import Restaurant
+
+        request = self.context.get("request")
+        new_date = validated_data.get("booking_date")
+        moved_by_diner = (
+            instance.auto_confirmed
+            and new_date is not None
+            and new_date != instance.booking_date
+            and request is not None
+            and request.user == instance.user
+        )
+        if not moved_by_diner:
+            return super().update(instance, validated_data)
+        # A diner moving an auto-confirmed booking must pass the table limit again for the
+        # new time; otherwise it goes back to the restaurant to confirm.
+        with transaction.atomic():
+            restaurant = Restaurant.objects.select_for_update().get(pk=instance.restaurant_id)
+            if can_auto_confirm(restaurant, new_date, exclude_pk=instance.pk):
+                validated_data["status"] = Booking.STATUS_CONFIRMED
+            else:
+                validated_data["status"] = Booking.STATUS_PENDING
+                validated_data["auto_confirmed"] = False
+            return super().update(instance, validated_data)
 
     def to_representation(self, instance):
         from core.utils.datetime_format import to_iso_local
@@ -820,11 +864,42 @@ class BookingCreateSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Booking
-        fields = ("booking_id", "restaurant_id", "restaurant", "booking_date", "number_of_guests", "special_requests", "contact_phone", "contact_name")
-        read_only_fields = ("booking_id", "restaurant_id")
+        fields = (
+            "booking_id", "restaurant_id", "restaurant", "booking_date", "number_of_guests",
+            "special_requests", "contact_phone", "contact_name", "status", "auto_confirmed",
+            "created_at",
+        )
+        read_only_fields = ("booking_id", "restaurant_id", "status", "auto_confirmed", "created_at")
         extra_kwargs = {
-            'restaurant': {'write_only': True}
+            'restaurant': {'write_only': True},
+            # Restaurants call diners who are late, so a real mobile number is required
+            # (checked in validate(): blank falls back to the diner's profile number,
+            # so older app versions that send no number keep working when it is valid).
+            'contact_phone': {'required': False, 'allow_blank': True},
         }
+
+    def validate_contact_phone(self, value):
+        from .booking_rules import PHONE_ERROR, normalise_uk_mobile
+
+        if not (value or "").strip():
+            return ""
+        normalised = normalise_uk_mobile(value)
+        if not normalised:
+            raise serializers.ValidationError(PHONE_ERROR)
+        return normalised
+
+    def validate(self, attrs):
+        from .booking_rules import PHONE_ERROR, normalise_uk_mobile
+
+        attrs = super().validate(attrs)
+        if not attrs.get("contact_phone"):
+            user = self.context["request"].user
+            profile = getattr(user, "profile", None)
+            fallback = normalise_uk_mobile(getattr(profile, "phone_number", "") or "")
+            if not fallback:
+                raise serializers.ValidationError({"contact_phone": [PHONE_ERROR]})
+            attrs["contact_phone"] = fallback
+        return attrs
         
     def validate_number_of_guests(self, value):
         if value < 1:
@@ -838,8 +913,20 @@ class BookingCreateSerializer(serializers.ModelSerializer):
         return value
     
     def create(self, validated_data):
+        from django.db import transaction
+
+        from .booking_rules import can_auto_confirm
+        from .models import Restaurant
+
         user = self.context['request'].user
-        return Booking.objects.create(user=user, **validated_data)
+        with transaction.atomic():
+            # Lock the restaurant row so two diners can't both take the last auto-booking table.
+            restaurant = Restaurant.objects.select_for_update().get(pk=validated_data["restaurant"].pk)
+            validated_data["restaurant"] = restaurant
+            if can_auto_confirm(restaurant, validated_data["booking_date"]):
+                validated_data["status"] = Booking.STATUS_CONFIRMED
+                validated_data["auto_confirmed"] = True
+            return Booking.objects.create(user=user, **validated_data)
 
     def to_representation(self, instance):
         from core.utils.datetime_format import to_iso_local

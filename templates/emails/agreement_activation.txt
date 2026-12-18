@@ -1,0 +1,8 @@
+{% extends "emails/base.txt" %}{% block content %}Hi {{ accepted_by_name }},
+
+Your DiscountBuddy listing is live from {{ activation_date }}.
+
+Diners can now find {{ restaurant_name }} in the app. Make sure you have at least one live offer so they can claim it: {{ merchant_app_url }}
+
+Rajan
+Founder, DiscountBuddy (MarkitUp Group Ltd){% endblock %}

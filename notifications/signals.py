@@ -38,14 +38,19 @@ def notify_booking_confirmed(sender, instance, created, **kwargs):
         ).exists()
 
         if not already_notified:
-            try:
-                NotificationService.send_booking_confirmed(
-                    user=instance.user,
-                    booking=instance
-                )
-                logger.info(f"Sent booking confirmation notification for booking {instance.id}")
-            except Exception as e:
-                logger.error(f"Failed to send booking notification: {str(e)}")
+            def send_confirmation():
+                try:
+                    NotificationService.send_booking_confirmed(
+                        user=instance.user,
+                        booking=instance
+                    )
+                    logger.info(f"Sent booking confirmation notification for booking {instance.id}")
+                except Exception as e:
+                    logger.error(f"Failed to send booking notification: {str(e)}")
+
+            # After commit, so an auto-confirmed booking doesn't hold the restaurant row lock
+            # during the push call (runs immediately when there is no open transaction).
+            transaction.on_commit(send_confirmation)
 
 
 @receiver(post_save, sender='restaurants.Booking')

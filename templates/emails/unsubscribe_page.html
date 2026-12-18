@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Email preferences · DiscountBuddy</title>
+<style>
+  body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#F5F3FF;color:#1B1436}
+  .card{max-width:480px;margin:48px auto;background:#fff;border-radius:16px;padding:32px 28px;box-shadow:0 4px 24px rgba(109,40,217,.08)}
+  h1{font-size:22px;margin:0 0 12px;color:#6D28D9}
+  p{line-height:1.55}
+  button{font:inherit;font-weight:bold;border:0;border-radius:999px;padding:12px 24px;cursor:pointer}
+  .primary{background:#F97316;color:#fff}.secondary{background:#EDE9FE;color:#6D28D9}
+  small{color:#6B6485}
+</style>
+</head>
+<body>
+<div class="card">
+{% if invalid %}
+  <h1>This link isn't valid</h1>
+  <p>Please use the unsubscribe link from a recent DiscountBuddy email, or email <a href="mailto:discountbuddy@markitupgroup.com">discountbuddy@markitupgroup.com</a> and we'll do it for you.</p>
+{% elif step == "confirm" %}
+  <h1>Unsubscribe?</h1>
+  <p>Stop sending <strong>{{ scope_label }}</strong> to <strong>{{ email }}</strong>.</p>
+  <form method="post"><button class="primary" type="submit">Unsubscribe</button></form>
+{% elif step == "done" %}
+  <h1>You've been unsubscribed</h1>
+  <p>We won't send <strong>{{ scope_label }}</strong> to <strong>{{ email }}</strong> any more. It takes effect straight away.</p>
+  <form method="post"><input type="hidden" name="action" value="resubscribe"><button class="secondary" type="submit">Changed your mind? Re-subscribe</button></form>
+{% elif step == "resubscribed" %}
+  <h1>You're subscribed again</h1>
+  <p>Thanks! We'll keep sending <strong>{{ scope_label }}</strong> to <strong>{{ email }}</strong>. You can unsubscribe at any time from any email.</p>
+{% endif %}
+  <p><small>DiscountBuddy is run by MarkitUp Group Ltd (company no. 16979278), Office 339, Regus Admirals Park, Victory Way, Crossways Business Park, Dartford, Kent, England, DA2 6QD.</small></p>
+</div>
+</body>
+</html>

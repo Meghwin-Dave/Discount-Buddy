@@ -1,0 +1,16 @@
+{% extends "emails/base.txt" %}{% block content %}Hi {{ accepted_by_name }},
+
+Welcome to DiscountBuddy! Your restaurant {{ restaurant_name }} has been approved.
+Attached is your signed copy of the Restaurant Partner Agreement, accepted on
+{{ accepted_at }} (reference {{ acceptance_id }}).
+
+Quick summary: it's free for you now, with no commission and no card details.
+When we start charging, we'll give you at least 30 days' notice first. The paid
+plan is £50 a month, no commission, and you've committed to the first 6 paid
+months (see clauses 4 and 5). Founding Partners also get a free promo reel
+made by MarketBuddy.
+
+Questions? Reply to this email{% if support_whatsapp %} or WhatsApp us on {{ support_whatsapp }}{% endif %}.
+
+Rajan
+Founder, DiscountBuddy (MarkitUp Group Ltd){% endblock %}

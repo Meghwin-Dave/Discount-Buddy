@@ -1,0 +1,11 @@
+{% extends "emails/base.txt" %}{% block content %}Hi {{ first_name }},
+
+Here's what's new on DiscountBuddy this week.
+{% if new_restaurants %}
+New restaurants:
+{% for r in new_restaurants %}- {{ r.name }}{% if r.city %}, {{ r.city.name }}{% endif %}
+{% endfor %}{% endif %}{% if live_deals %}
+Deals you can claim now:
+{% for d in live_deals %}- {{ d.title }} at {{ d.restaurant.name }}
+{% endfor %}{% endif %}
+See all deals: {{ app_url }}{% endblock %}

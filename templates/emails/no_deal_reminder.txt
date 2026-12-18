@@ -1,0 +1,13 @@
+{% extends "emails/base.txt" %}{% block content %}Hi {{ first_name }},
+
+Your restaurant {{ restaurant_name }} is live on DiscountBuddy, but diners can't see a deal yet. Add one in 1 minute: {{ merchant_app_url }}
+
+Ideas that work well:
+- 20% off Mon to Thu, 3 to 6pm
+- A free dessert with any main
+- 2-for-1 starters
+
+Need a hand? {% if support_whatsapp %}WhatsApp me on {{ support_whatsapp }} or just reply{% else %}Just reply{% endif %} to this email.
+
+Rajan
+Founder, DiscountBuddy{% endblock %}

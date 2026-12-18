@@ -1,0 +1,20 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>You are about to send:</p>
+<ul>
+{% for campaign, count in rows %}
+  <li><strong>{{ campaign.subject }}</strong> to <strong>{{ count }}</strong> recipient{{ count|pluralize }}
+    ({{ campaign.get_audience_display }}{% if campaign.city %}: {{ campaign.city }}{% endif %})
+    {% if campaign.scheduled_at %} at {{ campaign.scheduled_at|date:"j M Y H:i" }}{% else %} now{% endif %}.
+    {% if not campaign.test_sent_at %}<span style="color:#ba2121">No test has been sent yet.</span>{% endif %}
+  </li>
+{% endfor %}
+</ul>
+<form method="post">{% csrf_token %}
+  {% for obj in queryset %}<input type="hidden" name="{{ action_checkbox_name }}" value="{{ obj.pk }}">{% endfor %}
+  <input type="hidden" name="action" value="send_now_or_schedule">
+  <input type="hidden" name="confirm" value="yes">
+  <input type="submit" class="default" value="Yes, send">
+  <a href="." class="button cancel-link">Cancel</a>
+</form>
+{% endblock %}

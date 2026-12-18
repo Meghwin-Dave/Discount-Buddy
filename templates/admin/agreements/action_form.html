@@ -1,0 +1,13 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+{% if intro %}<p>{{ intro }}</p>{% endif %}
+<p>For:</p>
+<ul>{% for obj in objects %}<li>{{ obj }}</li>{% endfor %}</ul>
+<form method="post">{% csrf_token %}
+  {{ form.as_p }}
+  {% for obj in objects %}<input type="hidden" name="{{ action_checkbox_name }}" value="{{ obj.pk }}">{% endfor %}
+  <input type="hidden" name="action" value="{{ action }}">
+  <input type="submit" class="default" value="Confirm">
+  <a href="." class="button cancel-link">Cancel</a>
+</form>
+{% endblock %}

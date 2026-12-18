@@ -1,0 +1,14 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<p>Hi {{ accepted_by_name }},</p>
+<p>This is your notice under clause 4.2 of your DiscountBuddy Restaurant Partner Agreement (reference {{ acceptance_id }}).</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:8px 0 16px;">
+  <tr><td style="padding:8px;border:1px solid #EDE9FE;background:#FAF8FF;width:45%;"><strong>Paid Start Date</strong></td><td style="padding:8px;border:1px solid #EDE9FE;">{{ paid_start_date }}</td></tr>
+  <tr><td style="padding:8px;border:1px solid #EDE9FE;background:#FAF8FF;"><strong>Price</strong></td><td style="padding:8px;border:1px solid #EDE9FE;">£{{ monthly_fee }} per month{% if vat_registered %} plus VAT{% endif %}, no commission</td></tr>
+  <tr><td style="padding:8px;border:1px solid #EDE9FE;background:#FAF8FF;"><strong>How to pay</strong></td><td style="padding:8px;border:1px solid #EDE9FE;">{{ payment_instructions }}</td></tr>
+  <tr><td style="padding:8px;border:1px solid #EDE9FE;background:#FAF8FF;"><strong>Commitment Period ends</strong></td><td style="padding:8px;border:1px solid #EDE9FE;">{{ commitment_end_date }} (clause 5.3)</td></tr>
+</table>
+<p>After the Commitment Period it is month to month with 30 days' notice. Until the Paid Start Date, DiscountBuddy stays free for you.</p>
+<p>Questions? Reply to this email{% if support_whatsapp %} or WhatsApp us on {{ support_whatsapp }}{% endif %}.</p>
+<p>Rajan<br>Founder, DiscountBuddy (MarkitUp Group Ltd)</p>
+{% endblock %}

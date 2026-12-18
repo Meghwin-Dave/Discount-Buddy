@@ -133,7 +133,17 @@ def _notify_team(subject: str, body: str, recipient: str | None):
 
 
 def _site_payload(site: SiteSettings) -> dict:
-    live_partners = Restaurant.objects.filter(is_active=True, verified=True).count()
+    # Founding places taken = restaurants flagged as Founding Partner on their current
+    # partner agreement (capped at 50 in agreements.AgreementAcceptance).
+    from agreements.models import AgreementAcceptance
+
+    founding_taken = (
+        AgreementAcceptance.objects.live()
+        .filter(is_founding_partner=True)
+        .values("restaurant_id")
+        .distinct()
+        .count()
+    )
     socials = {
         "instagram": site.instagram_url,
         "tiktok": site.tiktok_url,
@@ -149,7 +159,8 @@ def _site_payload(site: SiteSettings) -> dict:
         "socials": {k: v for k, v in socials.items() if v},
         "founding_partner": {
             "slots": site.founding_partner_slots,
-            "remaining": max(0, site.founding_partner_slots - live_partners),
+            "taken": founding_taken,
+            "remaining": max(0, site.founding_partner_slots - founding_taken),
         },
     }
 

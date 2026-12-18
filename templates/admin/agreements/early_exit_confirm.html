@@ -1,0 +1,27 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>Clause 5.4: unpaid months of the 6-month Commitment Period × £{{ fee }}, capped at £{{ cap }}{% if vat_registered %} plus VAT{% endif %}.
+Fees are paid monthly in advance, so months that have already started count as paid. Adjust “unpaid months” if your records differ, then press <b>Recalculate</b>.</p>
+<form method="post">{% csrf_token %}
+<table>
+  <thead><tr><th>Restaurant</th><th>Paid start</th><th>Unpaid months</th><th>Charge</th><th>VAT</th><th>Total</th></tr></thead>
+  <tbody>
+  {% for q in quotes %}
+    <tr>
+      <td>{{ q.acceptance.restaurant_name }}</td>
+      <td>{{ q.acceptance.paid_start_date|default:"Free Period" }}</td>
+      <td><input type="number" min="0" max="6" name="unpaid_{{ q.acceptance.pk }}" value="{{ q.unpaid }}" style="width:4em"></td>
+      <td>£{{ q.net }}</td><td>£{{ q.vat }}</td><td><b>£{{ q.total }}</b></td>
+    </tr>
+    <input type="hidden" name="{{ action_checkbox_name }}" value="{{ q.acceptance.pk }}">
+  {% endfor %}
+  </tbody>
+</table>
+<input type="hidden" name="action" value="raise_early_exit_invoice">
+<p>
+  <button type="submit" name="confirm" value="" class="button">Recalculate</button>
+  <button type="submit" name="confirm" value="yes" class="default">Raise and email invoice(s)</button>
+  <a href="." class="button cancel-link">Cancel</a>
+</p>
+</form>
+{% endblock %}

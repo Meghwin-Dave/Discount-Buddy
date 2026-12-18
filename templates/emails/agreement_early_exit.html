@@ -1,0 +1,14 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<p>Hi {{ accepted_by_name }},</p>
+<p>Under clause 5.4 of your DiscountBuddy Restaurant Partner Agreement (reference {{ acceptance_id }}), an early-exit charge applies because <strong>{{ restaurant_name }}</strong> is leaving before the end of the 6-month Commitment Period.</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:8px 0 16px;">
+  <tr><td style="padding:8px;border:1px solid #EDE9FE;">Unpaid months of the Commitment Period</td><td align="right" style="padding:8px;border:1px solid #EDE9FE;">{{ months_unpaid }}</td></tr>
+  <tr><td style="padding:8px;border:1px solid #EDE9FE;">Charge (capped at £200)</td><td align="right" style="padding:8px;border:1px solid #EDE9FE;">£{{ net_amount }}</td></tr>
+  {% if vat_amount != "0.00" %}<tr><td style="padding:8px;border:1px solid #EDE9FE;">VAT</td><td align="right" style="padding:8px;border:1px solid #EDE9FE;">£{{ vat_amount }}</td></tr>{% endif %}
+  <tr><td style="padding:8px;border:1px solid #EDE9FE;"><strong>Total due</strong></td><td align="right" style="padding:8px;border:1px solid #EDE9FE;"><strong>£{{ total_amount }}</strong></td></tr>
+</table>
+<p>This is payable within 14 days. How to pay: {{ payment_instructions }}</p>
+<p>If you think this is wrong (for example, your restaurant has closed permanently), just reply to this email.</p>
+<p>Rajan<br>Founder, DiscountBuddy (MarkitUp Group Ltd)</p>
+{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "emails/base.txt" %}{% block content %}Hi {{ first_name }},
+
+How {{ restaurant_name }} did on DiscountBuddy, {{ week_start|date:"j M" }} to {{ week_end|date:"j M" }}:
+{% if all_zero %}
+It was a quiet week: no redemptions or bookings yet. {% if live_deals %}A stronger offer usually helps: try a bigger discount at your quietest times, or a 2-for-1.{% else %}Diners can't see a deal at the moment. Add one in the merchant app: {{ merchant_app_url }}{% endif %}
+{% else %}
+Deals redeemed: {{ redemptions }}
+New diners: {{ new_diners }}
+Returning diners: {{ returning_diners }}
+Table bookings received: {{ bookings }}
+Profile views: {{ profile_views }}
+Deal views and taps: {{ deal_views }}
+{% endif %}
+Your live deals:
+{% for d in live_deals %}- {{ d.title }} (until {{ d.end_date|date:"j M" }})
+{% empty %}None right now. Add one: {{ merchant_app_url }}
+{% endfor %}
+Rajan
+Founder, DiscountBuddy{% endblock %}

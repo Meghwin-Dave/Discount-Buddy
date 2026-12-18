@@ -41,6 +41,9 @@ urlpatterns = [
     path("api/app/", include("configs.urls")),
     path("api/restaurants/", include("restaurants.user_urls")),
 
+    # ===================== Email: unsubscribe page + provider webhooks =====================
+    path("email/", include("emails.urls")),
+
     # ===================== Public website API (anonymous, CORS) =====================
     path("api/web/v1/", include("website.urls")),
 
@@ -52,6 +55,7 @@ urlpatterns = [
     path("merchant/api/notifications/", include("notifications.urls")),
     path("merchant/api/notifications", include("notifications.urls")),
     path("merchant/api/configs/", include("configs.urls")),
+    path("merchant/api/agreements/", include("agreements.urls")),
     # path("api/orders/", include("orders.urls")),
     # path("api/marketplace/", include("marketplace.urls")),
     path(
@@ -82,4 +86,7 @@ if settings.DEBUG:
     urlpatterns += staticfiles_urlpatterns()
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
 
-
+# Bounce / complaint / unsubscribe webhooks, e.g. /anymail/brevo/tracking/.
+# Only mounted once ANYMAIL_WEBHOOK_SECRET is set, so nobody can post fake bounces.
+if settings.ANYMAIL.get("WEBHOOK_SECRET"):
+    urlpatterns += [path("anymail/", include("anymail.urls"))]

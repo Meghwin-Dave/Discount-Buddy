@@ -1,0 +1,8 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<p>Hi {{ accepted_by_name }},</p>
+<p>We're updating our Restaurant Partner Agreement to <strong>version {{ new_version }}</strong> on <strong>{{ effective_date }}</strong>. Under clause 14 we're giving you at least 30 days' notice.</p>
+{% include "emails/_button.html" with href=read_url label="Read the new agreement" %}
+<p>You can accept it in the merchant app. If you don't agree, you can end the agreement by email before {{ effective_date }} with no penalty, even during the Commitment Period.</p>
+<p>Rajan<br>Founder, DiscountBuddy (MarkitUp Group Ltd)</p>
+{% endblock %}

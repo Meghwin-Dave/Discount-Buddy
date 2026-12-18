@@ -1,0 +1,14 @@
+{% extends "emails/base.txt" %}{% block content %}Hi {{ first_name }},
+
+Welcome to DiscountBuddy! We help you find great independent restaurants near you and eat out for less.
+
+How to claim a deal:
+1. Find a restaurant and tap Claim on a deal in the app.
+2. At the restaurant, show your QR code or 6-digit code.
+3. The staff scan it, and the discount comes off your bill.
+
+Open DiscountBuddy: {{ app_url }}
+
+Enjoy your meal,
+Rajan
+Founder, DiscountBuddy{% endblock %}

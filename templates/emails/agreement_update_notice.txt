@@ -1,0 +1,11 @@
+{% extends "emails/base.txt" %}{% block content %}Hi {{ accepted_by_name }},
+
+We're updating our Restaurant Partner Agreement to version {{ new_version }} on {{ effective_date }}. Under clause 14 we're giving you at least 30 days' notice.
+
+Read the changes and accept the new version in the merchant app: {{ merchant_app_url }}
+Read it online: {{ read_url }}
+
+If you don't agree, you can end the agreement by email before {{ effective_date }} with no penalty, even during the Commitment Period.
+
+Rajan
+Founder, DiscountBuddy (MarkitUp Group Ltd){% endblock %}

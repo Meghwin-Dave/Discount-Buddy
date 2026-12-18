@@ -27,6 +27,7 @@ from .throttles import (
 from .account_deletion import delete_account_with_otp, send_account_deletion_otp
 from .apple_keys import get_apple_public_key
 from .models import UserProfile, RegistrationOTP, PasswordResetOTP
+from .otp import send_otp_email
 from .serializers import (
     RegisterSerializer,
     UserSerializer,
@@ -38,6 +39,7 @@ from .serializers import (
     RegisterCompleteSerializer,
     VerifyOTPSerializer,
     UserUpdateSerializer,
+    MarketingConsentSerializer,
     PasswordResetRequestSerializer,
     PasswordResetConfirmSerializer,
 )
@@ -83,15 +85,8 @@ class RegisterInitView(APIView):
         subject = "Your Discount Buddy verification code"
         message = f"Your verification code is {otp_code}. It expires in 10 minutes."
 
-        # Send email asynchronously to improve response time
-        def send_otp_email():
-            try:
-                send_mail(subject, message, from_email, [email], fail_silently=False)
-            except Exception as e:
-                # Log the error if possible
-                pass
-
-        threading.Thread(target=send_otp_email).start()
+        # Send email asynchronously to improve response time (logged in EmailLog)
+        send_otp_email(email, subject, message)
 
         return Response(
             {"detail": "Verification code sent to your email."},
@@ -163,14 +158,8 @@ class ResendOTPView(APIView):
         subject = "Your Discount Buddy verification code (Resent)"
         message = f"Your verification code is {otp_code}. It expires in 10 minutes."
 
-        # Send email asynchronously
-        def send_otp_email():
-            try:
-                send_mail(subject, message, from_email, [email], fail_silently=False)
-            except Exception as e:
-                pass
-
-        threading.Thread(target=send_otp_email).start()
+        # Send email asynchronously (logged in EmailLog)
+        send_otp_email(email, subject, message)
 
         return Response(
             {"detail": "New verification code sent to your email."},
@@ -308,6 +297,14 @@ class RegisterCompleteView(APIView):
         register_serializer.is_valid(raise_exception=True)
         user = register_serializer.save()
 
+        # Apps that show the sign-up tick box always send marketing_opt_in (true or false):
+        # that is the user's answer, so the one-time prompt is not shown later. Older app
+        # versions never send it; those users get the in-app prompt instead.
+        if role == UserProfile.ROLE_CUSTOMER and "marketing_opt_in" in request.data:
+            from .consent import SOURCE_SIGNUP_CHECKBOX, set_marketing_consent
+
+            set_marketing_consent(user, serializer.validated_data["marketing_opt_in"], SOURCE_SIGNUP_CHECKBOX)
+
         return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
 
 
@@ -386,6 +383,29 @@ class MeView(APIView):
         serializer = UserUpdateSerializer(request.user, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        return Response(UserSerializer(request.user).data)
+
+
+class MarketingConsentView(APIView):
+    """
+    Record the diner's marketing email choice.
+
+    POST {"opt_in": true|false, "source": "in_app_prompt" | "settings_toggle" | "signup_checkbox"}
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        from .consent import set_marketing_consent
+
+        serializer = MarketingConsentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        set_marketing_consent(
+            request.user,
+            serializer.validated_data["opt_in"],
+            serializer.validated_data["source"],
+        )
+        request.user.refresh_from_db()
         return Response(UserSerializer(request.user).data)
 
 
